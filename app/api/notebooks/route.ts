@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import sharp from "sharp";
 import { NextResponse } from "next/server";
 import { db, notebooks } from "@/db";
 import { getNotebookCoverUrl, isNotebookTemplate } from "@/lib/notebook-options";
-import { authErrorResponse, isSameOriginRequest } from "@/lib/auth-request";
+import {
+  authErrorResponse,
+  isSameOriginRequest,
+  readRequestBody,
+} from "@/lib/auth-request";
 import { getCurrentUser } from "@/lib/auth";
 import { deleteNotebookCover, uploadNotebookCover } from "@/lib/notebook-storage";
 import { getDatabaseUserId } from "@/lib/notebooks";
@@ -10,32 +16,37 @@ import { getDatabaseUserId } from "@/lib/notebooks";
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_COVER_BYTES + 32 * 1024;
 
-function isAllowedImage(bytes: Uint8Array, contentType: string): boolean {
-  if (contentType === "image/jpeg") {
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  }
+const IMAGE_FORMATS: Record<string, string> = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
 
-  if (contentType === "image/png") {
-    return (
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a
-    );
-  }
+async function isAllowedImage(bytes: Uint8Array, contentType: string): Promise<boolean> {
+  const expectedFormat = IMAGE_FORMATS[contentType];
+  if (!expectedFormat) return false;
 
-  if (contentType === "image/webp") {
-    return (
-      String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-      String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
-    );
-  }
+  const options = {
+    failOn: "warning" as const,
+    limitInputPixels: 50_000_000,
+    sequentialRead: true,
+  };
 
-  return false;
+  try {
+    const metadata = await sharp(bytes, options).metadata();
+    if (
+      metadata.format !== expectedFormat ||
+      !metadata.width ||
+      !metadata.height
+    ) {
+      return false;
+    }
+
+    await sharp(bytes, options).stats();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function POST(request: Request) {
@@ -56,7 +67,20 @@ export async function POST(request: Request) {
 
     let form: FormData;
     try {
-      form = await request.formData();
+      const body = await readRequestBody(request, MAX_REQUEST_BYTES);
+      if (!body) {
+        return NextResponse.json(
+          { error: "The cover image must be 5 MB or smaller." },
+          { status: 413 },
+        );
+      }
+
+      const boundedRequest = new Request(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body,
+      });
+      form = await boundedRequest.formData();
     } catch {
       return NextResponse.json({ error: "The notebook details could not be read." }, { status: 400 });
     }
@@ -110,7 +134,7 @@ export async function POST(request: Request) {
               : null;
       const content = new Uint8Array(await customFile.arrayBuffer());
 
-      if (!extension || !isAllowedImage(content, contentType)) {
+      if (!extension || !(await isAllowedImage(content, contentType))) {
         return NextResponse.json(
           { error: "Upload a valid JPEG, PNG, or WebP cover image." },
           { status: 400 },
@@ -144,6 +168,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ notebook }, { status: 201 });
     } catch {
       if (coverKey) {
+        try {
+          const [savedNotebook] = await db
+            .select()
+            .from(notebooks)
+            .where(and(eq(notebooks.userId, databaseUserId), eq(notebooks.coverKey, coverKey)))
+            .limit(1);
+          if (savedNotebook) {
+            return NextResponse.json({ notebook: savedNotebook }, { status: 201 });
+          }
+        } catch {
+          console.error("Notebook save outcome could not be verified; cover cleanup was deferred.");
+          return NextResponse.json(
+            { error: "The notebook could not be saved. Please try again." },
+            { status: 503 },
+          );
+        }
+
         try {
           await deleteNotebookCover(coverKey);
         } catch {

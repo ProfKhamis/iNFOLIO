@@ -118,30 +118,28 @@ export function NotebookActions({
 
   return (
     <>
-      {dialog === null && (
-        <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
-          <DropdownMenuTrigger
-            aria-label={`More options for ${notebookName}`}
-            className="shelf-notebook-menu-trigger"
+      <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
+        <DropdownMenuTrigger
+          aria-label={`More options for ${notebookName}`}
+          className="shelf-notebook-menu-trigger"
+        >
+          <MoreHorizontal aria-hidden="true" size={19} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="shelf-notebook-menu">
+          <DropdownMenuItem onClick={() => openDialog("rename")}>
+            <Pencil aria-hidden="true" />
+            Rename notebook
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => openDialog("delete")}
+            variant="destructive"
           >
-            <MoreHorizontal aria-hidden="true" size={19} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="shelf-notebook-menu">
-            <DropdownMenuItem onClick={() => openDialog("rename")}>
-              <Pencil aria-hidden="true" />
-              Rename notebook
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => openDialog("delete")}
-              variant="destructive"
-            >
-              <Trash2 aria-hidden="true" />
-              Delete notebook
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+            <Trash2 aria-hidden="true" />
+            Delete notebook
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {dialog !== null && (
         <Dialog open onOpenChange={handleOpenChange}>

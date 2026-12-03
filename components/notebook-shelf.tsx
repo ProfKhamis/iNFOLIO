@@ -139,7 +139,7 @@ export function NotebookShelf({ name, email, notebooks }: NotebookShelfProps) {
           <div className="shelf-section-heading">
             <div>
               <h2 id="notebooks-heading">Your notebooks</h2>
-              <p>Your collection will grow as you create notebooks.</p>
+              <p>Your collection will grow as you create new notebooks.</p>
             </div>
             <span className="shelf-count">
               {notebooks.length} {notebooks.length === 1 ? "notebook" : "notebooks"}
@@ -184,27 +184,33 @@ export function NotebookShelf({ name, email, notebooks }: NotebookShelfProps) {
                       notebookName={notebook.name}
                       onMessage={setActionMessage}
                     />
-                    <div
-                      aria-label={`${notebook.name} cover`}
-                      className="shelf-notebook-cover"
-                      role="img"
-                      style={
-                        notebook.coverImage
-                          ? { backgroundImage: `url("${notebook.coverImage}")` }
-                          : undefined
-                      }
+                    <Link
+                      aria-label={`Open ${notebook.name}`}
+                      className="shelf-notebook-open"
+                      href={`/notebooks/${notebook.id}`}
                     >
-                      <span className="shelf-notebook-cover-mark" aria-hidden="true">
-                        <BookOpen size={17} />
-                      </span>
-                    </div>
-                    <div className="shelf-notebook-details">
-                      <h3>{notebook.name}</h3>
-                      <span>
-                        <Sparkles aria-hidden="true" size={13} />
-                        {templateName}
-                      </span>
-                    </div>
+                      <div
+                        aria-label={`${notebook.name} cover`}
+                        className="shelf-notebook-cover"
+                        role="img"
+                        style={
+                          notebook.coverImage
+                            ? { backgroundImage: `url("${notebook.coverImage}")` }
+                            : undefined
+                        }
+                      >
+                        <span className="shelf-notebook-cover-mark" aria-hidden="true">
+                          <BookOpen size={17} />
+                        </span>
+                      </div>
+                      <div className="shelf-notebook-details">
+                        <h3>{notebook.name}</h3>
+                        <span>
+                          <Sparkles aria-hidden="true" size={13} />
+                          {templateName}
+                        </span>
+                      </div>
+                    </Link>
                   </article>
                 );
               })}

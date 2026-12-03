@@ -43,7 +43,7 @@ export default function AuthCallbackPage() {
             "error" in payload &&
             typeof payload.error === "string"
               ? payload.error
-              : "Google sign-in could not be completed.";
+              : "Google sign-in could not be completed. Please try again.";
           throw new Error(message);
         }
 

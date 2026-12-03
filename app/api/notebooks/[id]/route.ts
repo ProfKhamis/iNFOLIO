@@ -92,9 +92,10 @@ export async function DELETE(request: Request, context: RouteContext) {
     }
 
     const [notebook] = await db
-      .delete(notebooks)
+      .select({ id: notebooks.id, coverKey: notebooks.coverKey })
+      .from(notebooks)
       .where(and(eq(notebooks.id, id), eq(notebooks.userId, userId)))
-      .returning({ id: notebooks.id, coverKey: notebooks.coverKey });
+      .limit(1);
 
     if (!notebook) {
       return NextResponse.json({ error: "Notebook not found." }, { status: 404 });
@@ -104,13 +105,17 @@ export async function DELETE(request: Request, context: RouteContext) {
       try {
         await deleteNotebookCover(notebook.coverKey);
       } catch {
-        console.error("Deleted notebook cover could not be removed from storage.");
-        return NextResponse.json({
-          deleted: true,
-          warning: "Notebook deleted, but its uploaded cover could not be removed from storage.",
-        });
+        console.error("Notebook cover could not be removed before deleting the notebook.");
+        return NextResponse.json(
+          { error: "The notebook cover could not be removed. Please try again." },
+          { status: 503 },
+        );
       }
     }
+
+    await db
+      .delete(notebooks)
+      .where(and(eq(notebooks.id, id), eq(notebooks.userId, userId)));
 
     return NextResponse.json({ deleted: true });
   } catch (error) {

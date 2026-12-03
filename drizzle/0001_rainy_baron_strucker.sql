@@ -1,0 +1,1 @@
+CREATE INDEX "notebooks_user_id_created_at_idx" ON "notebooks" USING btree ("user_id","created_at");

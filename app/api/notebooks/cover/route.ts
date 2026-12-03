@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     return new Response(cover.Body.transformToWebStream(), {
       headers: {
         "content-type": contentType,
-        "cache-control": "private, max-age=3600",
+        "cache-control": "private, no-store",
         "x-content-type-options": "nosniff",
       },
     });
