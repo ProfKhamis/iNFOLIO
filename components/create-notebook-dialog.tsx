@@ -196,10 +196,16 @@ export function CreateNotebookDialog({
         method: "POST",
         body: form,
       });
-      const payload: { error?: string } = await response.json();
+      const payload: { error?: string; notebook?: { id: number } } =
+        await response.json();
 
       if (!response.ok) {
         setError(payload.error || "Your notebook could not be created. Please try again.");
+        return;
+      }
+
+      if (!payload.notebook?.id) {
+        setError("Your notebook was created, but its workspace could not be opened.");
         return;
       }
 
@@ -209,7 +215,7 @@ export function CreateNotebookDialog({
       setTemplateId("blank");
       setCategoryName("All");
       setCoverId(NOTEBOOK_COVERS[0].id);
-      router.refresh();
+      router.push(`/notebooks/${payload.notebook.id}`);
     } catch (requestError) {
       setError(
         requestError instanceof Error

@@ -62,9 +62,52 @@ export function parseEmailPasswordBody(
   return { name, email, password: body.password };
 }
 
-export async function readJsonBody(request: Request): Promise<unknown | null> {
+export async function readRequestBody(
+  request: Request,
+  maxBytes: number,
+): Promise<ArrayBuffer | null> {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return null;
+
+  const reader = request.body?.getReader();
+  if (!reader) return new ArrayBuffer(0);
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
   try {
-    return await request.json();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (totalBytes + value.byteLength > maxBytes) {
+        void reader.cancel().catch(() => undefined);
+        return null;
+      }
+
+      totalBytes += value.byteLength;
+      chunks.push(value);
+    }
+
+    const body = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      body.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return body.buffer;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function readJsonBody(
+  request: Request,
+  maxBytes = 64 * 1024,
+): Promise<unknown | null> {
+  try {
+    const body = await readRequestBody(request, maxBytes);
+    if (!body) return null;
+    return JSON.parse(new TextDecoder().decode(body));
   } catch {
     return null;
   }
