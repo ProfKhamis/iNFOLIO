@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function SignOutButton() {
+export function useSignOut() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -36,9 +36,15 @@ export function SignOutButton() {
     }
   }
 
+  return { signOut, error, isSubmitting };
+}
+
+export function SignOutButton() {
+  const { signOut, error, isSubmitting } = useSignOut();
+
   return (
     <div className="sign-out-wrap">
-      <button className="sign-out-button" disabled={isSubmitting} onClick={signOut} type="button">
+      <button className="sign-out-button" disabled={isSubmitting} onClick={() => void signOut()} type="button">
         {isSubmitting ? "Signing out..." : "Sign out"}
       </button>
       {error && <span className="sign-out-error" role="alert">{error}</span>}

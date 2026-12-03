@@ -700,6 +700,430 @@
   font-size: 0.78rem;
 }
 
+.shelf-page {
+  min-height: 100svh;
+  overflow: hidden;
+  color: #272638;
+  background:
+    radial-gradient(ellipse at 91% 14%, rgba(233, 228, 255, 0.66), transparent 25rem),
+    #faf9fc;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.shelf-header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  min-height: 4.65rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 0 clamp(1.25rem, 5vw, 5rem);
+  border-bottom: 1px solid #eeedf3;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+}
+
+.shelf-brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.65rem;
+  color: #262438;
+  font-size: 1.16rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+}
+
+.shelf-brand .auth-brand-mark {
+  width: 2rem;
+  height: 2rem;
+}
+
+.shelf-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.shelf-search {
+  display: flex;
+  width: clamp(12rem, 23vw, 18rem);
+  height: 2.55rem;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0 0.75rem;
+  border: 1px solid #e8e7ee;
+  border-radius: 0.7rem;
+  color: #8c8a9a;
+  background: #fff;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.shelf-search:focus-within {
+  border-color: #b6a9ec;
+  box-shadow: 0 0 0 3px rgba(137, 119, 228, 0.1);
+}
+
+.shelf-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #302e41;
+  background: transparent;
+  font: inherit;
+  font-size: 0.76rem;
+}
+
+.shelf-search input::placeholder {
+  color: #a4a2af;
+}
+
+.shelf-search kbd {
+  flex: 0 0 auto;
+  padding: 0.18rem 0.3rem;
+  border: 1px solid #ecebf0;
+  border-radius: 0.3rem;
+  color: #aaa8b3;
+  background: #faf9fb;
+  font-family: inherit;
+  font-size: 0.6rem;
+}
+
+.shelf-create-button {
+  display: inline-flex;
+  height: 2.55rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0 0.95rem;
+  border: 1px solid #6b59d3;
+  border-radius: 0.68rem;
+  color: #fff;
+  background: #6b59d3;
+  box-shadow: 0 5px 12px rgba(107, 89, 211, 0.16);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.shelf-create-button:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.shelf-profile {
+  position: relative;
+  display: flex;
+}
+
+.shelf-profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.18rem 0.1rem 0.18rem 0.35rem;
+  border: 0;
+  border-radius: 2rem;
+  color: #898796;
+  background: transparent;
+  cursor: pointer;
+}
+
+.shelf-profile-trigger:hover {
+  background: #f5f3fa;
+}
+
+.shelf-avatar {
+  display: grid;
+  width: 2.2rem;
+  height: 2.2rem;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #a899ef, #6d5bd1);
+  box-shadow: 0 2px 6px rgba(52, 45, 93, 0.14);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.shelf-account-menu {
+  min-width: 13.5rem;
+  border-color: #eeedf3;
+  border-radius: 0.8rem;
+  box-shadow: 0 16px 42px rgba(40, 35, 67, 0.12);
+}
+
+.shelf-account-menu [data-slot="dropdown-menu-label"] {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0.6rem;
+}
+
+.shelf-menu-name {
+  overflow: hidden;
+  color: #302e41;
+  font-size: 0.76rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
+.shelf-menu-email {
+  overflow: hidden;
+  color: #9391a0;
+  font-size: 0.67rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.shelf-account-menu [data-slot="dropdown-menu-item"] {
+  min-height: 2.2rem;
+  padding: 0.45rem 0.6rem;
+  color: #555365;
+  font-size: 0.75rem;
+}
+
+.shelf-account-menu [data-slot="dropdown-menu-item"] svg {
+  color: #8d89a1;
+}
+
+.shelf-account-menu .shelf-sign-out-item {
+  color: #b24b5b;
+}
+
+.shelf-account-menu .shelf-sign-out-item svg {
+  color: #b24b5b;
+}
+
+.shelf-sign-out-error {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: max-content;
+  max-width: 18rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #f1cbd0;
+  border-radius: 0.45rem;
+  color: #a52e3e;
+  background: #fff8f8;
+  box-shadow: 0 4px 14px rgba(67, 27, 35, 0.08);
+  font-size: 0.68rem;
+}
+
+.shelf-main {
+  width: min(100% - 3rem, 75rem);
+  margin: 0 auto;
+}
+
+.shelf-welcome {
+  display: flex;
+  min-height: 14.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-top: 2.7rem;
+  padding: 2.7rem clamp(1.5rem, 5vw, 4rem);
+  overflow: hidden;
+  border: 1px solid #ece9f8;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(ellipse at 86% 22%, rgba(255, 255, 255, 0.88), transparent 22rem),
+    linear-gradient(112deg, #f1effb, #f7f5fc 60%, #eeebfa);
+}
+
+.shelf-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #786bb3;
+  font-size: 0.64rem;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+}
+
+.shelf-eyebrow span {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #8a77df;
+  box-shadow: 0 0 0 0.22rem rgba(138, 119, 223, 0.12);
+}
+
+.shelf-welcome h1 {
+  margin: 1rem 0 0.55rem;
+  color: #29273b;
+  font-size: clamp(1.8rem, 4vw, 2.75rem);
+  font-weight: 650;
+  letter-spacing: -0.065em;
+  line-height: 1.15;
+}
+
+.shelf-welcome h1 span {
+  color: #6c59cb;
+}
+
+.shelf-welcome p {
+  margin: 0;
+  color: #858293;
+  font-size: 0.88rem;
+}
+
+.shelf-welcome-mark {
+  display: grid;
+  width: 4.3rem;
+  height: 4.3rem;
+  flex: 0 0 auto;
+  place-items: center;
+  margin-right: 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 1.4rem;
+  color: #8472d6;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 12px 30px rgba(99, 85, 162, 0.1);
+  transform: rotate(7deg);
+}
+
+.shelf-library {
+  padding: 3rem 0 4.5rem;
+}
+
+.shelf-section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.35rem;
+}
+
+.shelf-section-heading h2 {
+  margin: 0;
+  color: #302e41;
+  font-size: 1.2rem;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+
+.shelf-section-heading p {
+  margin: 0.4rem 0 0;
+  color: #92909e;
+  font-size: 0.76rem;
+}
+
+.shelf-count {
+  padding: 0.38rem 0.65rem;
+  border: 1px solid #eeedf2;
+  border-radius: 2rem;
+  color: #898795;
+  background: #fff;
+  font-size: 0.67rem;
+  white-space: nowrap;
+}
+
+.shelf-empty-state {
+  display: grid;
+  min-height: 23rem;
+  justify-items: center;
+  align-content: center;
+  padding: 2rem;
+  border: 1px dashed #ded9ef;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.62);
+  text-align: center;
+}
+
+.shelf-empty-art {
+  position: relative;
+  display: grid;
+  width: 4.5rem;
+  height: 4.5rem;
+  place-items: center;
+  margin-bottom: 1.25rem;
+  border: 1px solid #e8e3f7;
+  border-radius: 1.35rem;
+  color: #7967d2;
+  background: linear-gradient(145deg, #f8f6ff, #eeebfc);
+  box-shadow: 0 10px 24px rgba(101, 84, 207, 0.1);
+  transform: rotate(-5deg);
+}
+
+.shelf-empty-art-book {
+  display: grid;
+  place-items: center;
+}
+
+.shelf-empty-art-plus {
+  position: absolute;
+  right: -0.45rem;
+  bottom: -0.35rem;
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: #7763d5;
+  transform: rotate(5deg);
+}
+
+.shelf-empty-eyebrow {
+  color: #8a7ac8;
+  font-size: 0.61rem;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+}
+
+.shelf-empty-state h3 {
+  margin: 0.65rem 0 0.45rem;
+  color: #302e41;
+  font-size: 1.2rem;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+
+.shelf-empty-state p {
+  max-width: 25rem;
+  margin: 0;
+  color: #8d8a99;
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.shelf-empty-create {
+  display: inline-flex;
+  height: 2.65rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-top: 1.35rem;
+  padding: 0 1rem;
+  border: 1px solid #6b59d3;
+  border-radius: 0.68rem;
+  color: #fff;
+  background: #6b59d3;
+  box-shadow: 0 5px 12px rgba(107, 89, 211, 0.16);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.shelf-empty-create:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.shelf-footer {
+  padding: 0 1rem 1.5rem;
+  color: #b0aebb;
+  font-size: 0.66rem;
+  text-align: center;
+}
+
 @media (max-width: 850px) {
   .auth-page {
     grid-template-columns: minmax(0, 1fr);
@@ -960,4 +1384,130 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+@media (max-width: 760px) {
+  .shelf-header {
+    gap: 0.8rem;
+    padding-inline: 1.1rem;
+  }
+
+  .shelf-header-actions {
+    gap: 0.55rem;
+  }
+
+  .shelf-search {
+    width: clamp(9rem, 31vw, 14rem);
+  }
+
+  .shelf-search kbd {
+    display: none;
+  }
+
+  .shelf-create-button {
+    width: 2.55rem;
+    padding: 0;
+  }
+
+  .shelf-create-button span {
+    display: none;
+  }
+
+  .shelf-main {
+    width: min(100% - 2.2rem, 75rem);
+  }
+
+  .shelf-welcome {
+    min-height: 12rem;
+    margin-top: 1.5rem;
+    padding: 2rem;
+  }
+
+}
+
+@media (max-width: 480px) {
+  .shelf-header {
+    min-height: 4.2rem;
+  }
+
+  .shelf-brand {
+    gap: 0.45rem;
+    font-size: 1.03rem;
+  }
+
+  .shelf-brand .auth-brand-mark {
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+
+  .shelf-header-actions {
+    gap: 0.35rem;
+  }
+
+  .shelf-search {
+    width: 2.55rem;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .shelf-search input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+
+  .shelf-search:focus-within {
+    position: absolute;
+    right: 5.4rem;
+    left: 1rem;
+    z-index: 2;
+    width: auto;
+    justify-content: flex-start;
+    padding-inline: 0.75rem;
+    background: #fff;
+  }
+
+  .shelf-search:focus-within input {
+    position: static;
+    width: 100%;
+    height: auto;
+    opacity: 1;
+  }
+
+  .shelf-welcome {
+    min-height: 10.5rem;
+    padding: 1.6rem 1.35rem;
+  }
+
+  .shelf-welcome h1 {
+    font-size: 1.75rem;
+  }
+
+  .shelf-welcome p {
+    max-width: 15rem;
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+
+  .shelf-welcome-mark {
+    width: 3.2rem;
+    height: 3.2rem;
+    margin-right: 0;
+  }
+
+  .shelf-section-heading {
+    align-items: start;
+  }
+
+  .shelf-section-heading p {
+    max-width: 15rem;
+    line-height: 1.5;
+  }
+
+  .shelf-count {
+    margin-top: 0.1rem;
+    font-size: 0.6rem;
+  }
+
 }
