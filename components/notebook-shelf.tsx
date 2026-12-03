@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -12,7 +13,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { CreateNotebookDialog } from "@/components/create-notebook-dialog";
+import { NotebookActions } from "@/components/notebook-actions";
 import { useSignOut } from "@/components/sign-out-button";
+import { NOTEBOOK_TEMPLATES } from "@/lib/notebook-options";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,10 +30,18 @@ import {
 type NotebookShelfProps = {
   name: string | null;
   email: string;
+  notebooks: {
+    id: number;
+    name: string;
+    template: string;
+    coverImage: string | null;
+  }[];
 };
 
-export function NotebookShelf({ name, email }: NotebookShelfProps) {
+export function NotebookShelf({ name, email, notebooks }: NotebookShelfProps) {
   const { signOut, isSubmitting, error } = useSignOut();
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = React.useState(false);
+  const [actionMessage, setActionMessage] = React.useState<string | null>(null);
   const displayName = name?.trim() || email;
   const initials = displayName
     .split(/\s+/)
@@ -59,8 +71,7 @@ export function NotebookShelf({ name, email }: NotebookShelfProps) {
 
           <button
             className="shelf-create-button"
-            disabled
-            title="Notebook creation is coming soon"
+            onClick={() => setIsCreateDialogOpen(true)}
             type="button"
           >
             <Plus aria-hidden="true" size={17} />
@@ -130,30 +141,82 @@ export function NotebookShelf({ name, email }: NotebookShelfProps) {
               <h2 id="notebooks-heading">Your notebooks</h2>
               <p>Your collection will grow as you create notebooks.</p>
             </div>
-            <span className="shelf-count">0 notebooks</span>
+            <span className="shelf-count">
+              {notebooks.length} {notebooks.length === 1 ? "notebook" : "notebooks"}
+            </span>
           </div>
 
-          <div className="shelf-empty-state">
-            <div className="shelf-empty-art" aria-hidden="true">
-              <span className="shelf-empty-art-book"><BookOpen size={27} strokeWidth={1.5} /></span>
-              <span className="shelf-empty-art-plus"><Plus size={14} strokeWidth={2.5} /></span>
+          {actionMessage && (
+            <p className="shelf-action-message" role="status">
+              {actionMessage}
+            </p>
+          )}
+
+          {notebooks.length === 0 ? (
+            <div className="shelf-empty-state">
+              <div className="shelf-empty-art" aria-hidden="true">
+                <span className="shelf-empty-art-book"><BookOpen size={27} strokeWidth={1.5} /></span>
+                <span className="shelf-empty-art-plus"><Plus size={14} strokeWidth={2.5} /></span>
+              </div>
+              <span className="shelf-empty-eyebrow">YOUR SHELF IS READY</span>
+              <h3>Create your first notebook</h3>
+              <p>Start a space for your notes, research, and ideas you want to keep.</p>
+              <button
+                className="shelf-empty-create"
+                onClick={() => setIsCreateDialogOpen(true)}
+                type="button"
+              >
+                <Plus aria-hidden="true" size={17} />
+                Create a notebook
+              </button>
             </div>
-            <span className="shelf-empty-eyebrow">YOUR SHELF IS READY</span>
-            <h3>Create your first notebook</h3>
-            <p>Start a space for your notes, research, and ideas you want to keep.</p>
-            <button
-              className="shelf-empty-create"
-              disabled
-              title="Notebook creation is coming soon"
-              type="button"
-            >
-              <Plus aria-hidden="true" size={17} />
-              Create a notebook
-            </button>
-          </div>
+          ) : (
+            <div className="shelf-notebook-grid">
+              {notebooks.map((notebook) => {
+                const templateName =
+                  NOTEBOOK_TEMPLATES.find((template) => template.id === notebook.template)?.name ??
+                  "Notebook";
+
+                return (
+                  <article className="shelf-notebook-card" key={notebook.id}>
+                    <NotebookActions
+                      notebookId={notebook.id}
+                      notebookName={notebook.name}
+                      onMessage={setActionMessage}
+                    />
+                    <div
+                      aria-label={`${notebook.name} cover`}
+                      className="shelf-notebook-cover"
+                      role="img"
+                      style={
+                        notebook.coverImage
+                          ? { backgroundImage: `url("${notebook.coverImage}")` }
+                          : undefined
+                      }
+                    >
+                      <span className="shelf-notebook-cover-mark" aria-hidden="true">
+                        <BookOpen size={17} />
+                      </span>
+                    </div>
+                    <div className="shelf-notebook-details">
+                      <h3>{notebook.name}</h3>
+                      <span>
+                        <Sparkles aria-hidden="true" size={13} />
+                        {templateName}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       </main>
       <div className="shelf-footer">Made for the ideas you want to keep.</div>
+      <CreateNotebookDialog
+        onOpenChange={setIsCreateDialogOpen}
+        open={isCreateDialogOpen}
+      />
     </div>
   );
 }
