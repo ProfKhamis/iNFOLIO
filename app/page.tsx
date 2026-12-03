@@ -7,6 +7,11 @@ export default function Home() {
       <h2>Hello, my name is Blessing</h2>
       <h3>I am a software developer</h3>
       <h4>I have experience with React, TypeScript, and Node.js</h4>
+      <p>I am passionate about creating efficient and scalable web applications.</p>
+      <nav className="home-auth-links" aria-label="Account">
+        <Link href="/sign-in">Sign in</Link>
+        <Link href="/sign-up">Create an account</Link>
+      </nav>
     </div>
   );
 }
