@@ -148,7 +148,7 @@ function PageSurface({
   );
 }
 
-export function NotebookWorkspace({ notebook }: NotebookWorkspaceProps) {
+export function NotebookWorkspaceLegacy({ notebook }: NotebookWorkspaceProps) {
   const [pages, setPages] = React.useState<NotebookPage[]>([
     { id: 1, template: notebook.template },
   ]);
@@ -169,7 +169,6 @@ export function NotebookWorkspace({ notebook }: NotebookWorkspaceProps) {
       block: "center",
     });
   }
-
   function addPage(template = activePage?.template ?? "blank", afterPageId?: number) {
     const id = nextPageIdRef.current++;
     setPages((currentPages) => {
@@ -224,7 +223,7 @@ export function NotebookWorkspace({ notebook }: NotebookWorkspaceProps) {
       await navigator.clipboard.writeText(window.location.href);
       setNotice("Workspace link copied to clipboard.");
     } catch {
-      setNotice("The workspace link could not be copied. Please copy it from your browser.");
+      setNotice("The workspace link could not be copied. You can copy it from your browser.");
     }
   }
 
@@ -399,7 +398,7 @@ export function NotebookWorkspace({ notebook }: NotebookWorkspaceProps) {
                   {pages.length} {pages.length === 1 ? "page" : "pages"}
                 </span>
               </div>
-              <WorkspaceTooltip label="Add a page">
+              <WorkspaceTooltip label="Add a page boiz">
                 <button
                   aria-label="Add page"
                   className="workspace-sidebar-add"
@@ -568,3 +567,5 @@ export function NotebookWorkspace({ notebook }: NotebookWorkspaceProps) {
     </TooltipProvider>
   );
 }
+
+export { NotebookWorkspaceEditor as NotebookWorkspace } from "@/components/notebook-workspace-editor";

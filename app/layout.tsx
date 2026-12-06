@@ -8,8 +8,8 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Infolio | Your AI notebook",
-  description: "A focused workspace for notes, research, and AI-powered thinking.",
+  title: "Infolio | A workspace for your ideas",
+  description: "Organize notebooks, notes, files and references in one flexible workspace.",
 };
 
 export default function RootLayout({

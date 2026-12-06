@@ -1,0 +1,594 @@
+"use client";
+
+import * as React from "react";
+import {
+  Add01Icon,
+  AiMagicIcon,
+  Cancel01Icon,
+  FileAddIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowUp, Check, FileText, Paperclip, Sparkles, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  AddElementToolSchema,
+  AIContentDataSchema,
+  AIListDataSchema,
+  AITableDataSchema,
+  CreatePageToolSchema,
+  UpdateElementToolSchema,
+  type NotebookElement,
+  type NotebookPage,
+} from "@/lib/notebooks/elements";
+import {
+  createAIElement,
+  findAIElementPosition,
+  markdownToElements,
+} from "@/lib/notebooks/element-factory";
+
+type AgentMode = "chat" | "write";
+type AgentToolCall = {
+  id: string;
+  type: "function";
+  function: { name: "add_element" | "update_element" | "create_page"; arguments: string };
+};
+type ApiMessage = {
+  role: "user" | "assistant" | "tool";
+  content: string;
+  tool_call_id?: string;
+  tool_calls?: AgentToolCall[];
+};
+type ChatMessage = { id: string; role: "user" | "assistant"; content: string };
+export type AgentPreview = {
+  pages: NotebookPage[];
+  addedIds: string[];
+  updatedIds: string[];
+  createdPageIds: string[];
+};
+type AgentDocument = { name: string; text: string; truncated: boolean };
+type Props = {
+  notebookName: string;
+  pages: NotebookPage[];
+  activePageId: string;
+  onPreviewChange: (preview: AgentPreview | null) => void;
+  onKeepPreview: (preview: AgentPreview) => boolean;
+  onClose: () => void;
+};
+
+const MAX_CHAT_HISTORY = 8;
+const MAX_TOOL_CALLS = 3;
+
+function getElementContent(element: NotebookElement): string {
+  if (typeof element.data.content === "string") return element.data.content;
+  if (Array.isArray(element.data.items)) return element.data.items.filter((item): item is string => typeof item === "string").join("; ");
+  if (Array.isArray(element.data.rows)) {
+    return element.data.rows
+      .filter(Array.isArray)
+      .map((row) => row.filter((item): item is string => typeof item === "string").join(" | "))
+      .join("\n");
+  }
+  if (typeof element.data.name === "string") return element.data.name;
+  return "";
+}
+
+function summarizePage(page: NotebookPage | undefined): string {
+  if (!page) return "This page is empty.";
+  if (!page.elements.length) return "This page is empty.";
+  return page.elements.slice(0, 20).map((element, index) => {
+    const content = getElementContent(element).replace(/\s+/g, " ").trim();
+    return `${index + 1}. ${element.kind} [id: ${element.id}]${content ? `: ${content.slice(0, 280)}` : ""}`;
+  }).join("\n").slice(0, 8_000);
+}
+
+function suggestionsFor(page: NotebookPage | undefined): string[] {
+  const kinds = new Set(page?.elements.map((element) => element.kind) ?? []);
+  const suggestions = ["Summarize this page", "Make study notes"];
+  if (kinds.has("code")) suggestions.push("Explain the code");
+  else if (kinds.has("table") || kinds.has("list")) suggestions.push("Find key patterns");
+  else suggestions.push("Draw a diagram");
+  if (suggestions.length < 4) suggestions.push("Quiz me on this");
+  return suggestions.slice(0, 4);
+}
+
+function hasExpectedData(kind: string, data: Record<string, unknown>): boolean {
+  if (["text", "sticky", "code", "equation"].includes(kind)) return typeof data.content === "string";
+  if (["list", "ordered-list", "checklist"].includes(kind)) return Array.isArray(data.items);
+  return kind === "table" && Array.isArray(data.rows);
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = await response.json();
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function toolDataForElement(kind: string, data: Record<string, unknown>): boolean {
+  if (!hasExpectedData(kind, data)) return false;
+  if (["text", "sticky", "code", "equation"].includes(kind)) {
+    return AIContentDataSchema.safeParse(data).success;
+  }
+  if (["list", "ordered-list", "checklist"].includes(kind)) {
+    return AIListDataSchema.safeParse(data).success;
+  }
+  return kind === "table" && AITableDataSchema.safeParse(data).success;
+}
+
+export function AIAgentSidebar({
+  notebookName,
+  pages,
+  activePageId,
+  onPreviewChange,
+  onKeepPreview,
+  onClose,
+}: Props) {
+  const [mode, setMode] = React.useState<AgentMode>("chat");
+  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
+  const [history, setHistory] = React.useState<ApiMessage[]>([]);
+  const [input, setInput] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [uploading, setUploading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [document, setDocument] = React.useState<AgentDocument | null>(null);
+  const [preview, setPreview] = React.useState<AgentPreview | null>(null);
+  const [selection, setSelection] = React.useState<{ text: string; left: number; top: number } | null>(null);
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const documentInputRef = React.useRef<HTMLInputElement>(null);
+  const previewRef = React.useRef<AgentPreview | null>(null);
+  const activePage = (preview?.pages ?? pages).find((page) => page.id === activePageId);
+  const suggestions = suggestionsFor(activePage);
+  const pageSummary = summarizePage(activePage);
+
+  React.useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, busy]);
+
+  function setStagedPreview(next: AgentPreview | null) {
+    previewRef.current = next;
+    setPreview(next);
+    onPreviewChange(next);
+  }
+
+  function getContext(): string {
+    const currentPages = previewRef.current?.pages ?? pages;
+    const currentPage = currentPages.find((page) => page.id === activePageId);
+    return [
+      `Notebook: ${notebookName}`,
+      `Current page id: ${activePageId}`,
+      `Current page summary:\n${summarizePage(currentPage)}`,
+      document
+        ? `Attached document "${document.name}"${document.truncated ? " (text extraction was truncated)" : ""}:\n${document.text}`
+        : "",
+    ].filter(Boolean).join("\n\n").slice(0, 50_000);
+  }
+
+  async function streamMessage(
+    apiMessages: ApiMessage[],
+    toolRound: number,
+    assistantId: string,
+  ): Promise<{ content: string; toolCalls: AgentToolCall[] }> {
+    const response = await fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: apiMessages,
+        context: getContext(),
+        mode,
+        toolRound,
+      }),
+    });
+    if (!response.ok || !response.body) {
+      const result = await readJson(response);
+      throw new Error(typeof result.error === "string" ? result.error : `The AI request failed (${response.status}).`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffered = "";
+    let content = "";
+    let toolCalls: AgentToolCall[] = [];
+    function processLine(line: string) {
+      if (!line.startsWith("data:")) return;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (event.type === "delta" && typeof event.content === "string") {
+        content += event.content;
+        setMessages((items) => items.map((item) =>
+          item.id === assistantId ? { ...item, content } : item,
+        ));
+      } else if (event.type === "tool_calls" && Array.isArray(event.toolCalls)) {
+        toolCalls = event.toolCalls as AgentToolCall[];
+      } else if (event.type === "error" && typeof event.error === "string") {
+        throw new Error(event.error);
+      }
+    }
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffered += decoder.decode(value, { stream: true });
+        const lines = buffered.split(/\r?\n/);
+        buffered = lines.pop() ?? "";
+        for (const line of lines) processLine(line);
+      }
+      if (buffered) processLine(buffered);
+      return { content, toolCalls };
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  function applyToolCall(
+    call: AgentToolCall,
+    current: AgentPreview,
+  ): { preview: AgentPreview; result: string } {
+    let args: unknown;
+    try {
+      args = JSON.parse(call.function.arguments);
+    } catch {
+      return { preview: current, result: "Invalid JSON arguments." };
+    }
+    const next: AgentPreview = {
+      pages: structuredClone(current.pages),
+      addedIds: [...current.addedIds],
+      updatedIds: [...current.updatedIds],
+      createdPageIds: [...current.createdPageIds],
+    };
+
+    if (call.function.name === "add_element") {
+      const parsed = AddElementToolSchema.safeParse(args);
+      if (!parsed.success) return { preview: current, result: "The requested element did not match the notebook schema." };
+      const target = next.pages.find((page) => page.id === parsed.data.pageId);
+      if (!target) return { preview: current, result: "That notebook page does not exist." };
+      const position = findAIElementPosition(parsed.data.kind, parsed.data.data, target.elements);
+      if (!position) return { preview: current, result: "There is no free space for another element on that page." };
+      const element = createAIElement(parsed.data.kind, parsed.data.data, target.elements, target.id);
+      if (!element) return { preview: current, result: "The element could not be created from the supplied data." };
+      target.elements.push({ ...element, ...position });
+      next.addedIds.push(element.id);
+      return { preview: next, result: `Staged ${parsed.data.kind} ${element.id} at a free position on page ${target.id}.` };
+    }
+
+    if (call.function.name === "update_element") {
+      const parsed = UpdateElementToolSchema.safeParse(args);
+      if (!parsed.success) return { preview: current, result: "The update did not match the notebook schema." };
+      const page = next.pages.find((candidate) => candidate.id === parsed.data.pageId);
+      const element = page?.elements.find((candidate) => candidate.id === parsed.data.elementId);
+      if (!page || !element) return { preview: current, result: "The target element was not found." };
+      if (!toolDataForElement(element.kind, parsed.data.data)) {
+        return { preview: current, result: "Replacement data does not match the target element type." };
+      }
+      element.data = parsed.data.data;
+      next.updatedIds.push(element.id);
+      return { preview: next, result: `Staged an update to ${element.id}.` };
+    }
+
+    if (call.function.name === "create_page") {
+      const parsed = CreatePageToolSchema.safeParse(args);
+      if (!parsed.success) return { preview: current, result: "The page request was invalid." };
+      const template = parsed.data.template ?? pages.find((page) => page.id === activePageId)?.template ?? "blank";
+      const id = crypto.randomUUID();
+      next.pages.push({ id, template, elements: [] });
+      next.createdPageIds.push(id);
+      return { preview: next, result: `Staged page ${id}. Use this id to add content to the new page.` };
+    }
+    return { preview: current, result: "Unsupported notebook action." };
+  }
+
+  async function submitMessage(text: string) {
+    const content = text.trim();
+    if (!content || busy) return;
+    setError(null);
+    setSelection(null);
+    setInput("");
+    setBusy(true);
+    const userId = crypto.randomUUID();
+    const assistantId = crypto.randomUUID();
+    const userMessage: ApiMessage = { role: "user", content };
+    const nextMessages: ChatMessage[] = [
+      ...messages,
+      { id: userId, role: "user", content },
+      { id: assistantId, role: "assistant", content: "" },
+    ];
+    setMessages(nextMessages);
+    const runMessages = [...history, userMessage].slice(-MAX_CHAT_HISTORY);
+    let finalContent = "";
+    try {
+      for (let round = 0; round <= 3; round += 1) {
+        const response = await streamMessage(runMessages, round, assistantId);
+        finalContent = response.content;
+        if (!response.toolCalls.length) break;
+
+        const acceptedCalls = response.toolCalls.slice(0, MAX_TOOL_CALLS);
+        runMessages.push({
+          role: "assistant",
+          content: response.content,
+          tool_calls: acceptedCalls,
+        });
+        let nextPreview = previewRef.current ?? {
+          pages: structuredClone(pages),
+          addedIds: [],
+          updatedIds: [],
+          createdPageIds: [],
+        };
+        for (const call of acceptedCalls) {
+          const result = applyToolCall(call, nextPreview);
+          nextPreview = result.preview;
+          if (result.preview !== previewRef.current) setStagedPreview(result.preview);
+          runMessages.push({ role: "tool", tool_call_id: call.id, content: result.result });
+        }
+        if (response.toolCalls.length > acceptedCalls.length) {
+          setError("Some notebook actions were skipped to keep this run within its tool limit.");
+        }
+        if (round === 3) break;
+      }
+
+      const assistantMessage: ApiMessage = { role: "assistant", content: finalContent };
+      setHistory(
+        [...runMessages, assistantMessage]
+          .filter((message) => message.role !== "tool" && !message.tool_calls)
+          .slice(-MAX_CHAT_HISTORY),
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The AI request failed. Please try again.");
+      setMessages((items) => items.filter((item) => item.id !== assistantId || item.content.trim()));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addMarkdownToNotebook(markdown: string) {
+    const current = previewRef.current ?? {
+      pages: structuredClone(pages),
+      addedIds: [],
+      updatedIds: [],
+      createdPageIds: [],
+    };
+    const target = current.pages.find((page) => page.id === activePageId);
+    if (!target) {
+      setError("The current notebook page is no longer available.");
+      return;
+    }
+    const elements = markdownToElements(markdown, target.elements, target.id);
+    if (!elements.length) {
+      setError("There is no free space on the page for this reply.");
+      return;
+    }
+    const next: AgentPreview = {
+      ...current,
+      pages: current.pages.map((page) => page.id === target.id
+        ? { ...page, elements: [...page.elements, ...elements] }
+        : page),
+      addedIds: [...current.addedIds, ...elements.map((element) => element.id)],
+    };
+    setStagedPreview(next);
+  }
+
+  function onReplyMouseUp(event: React.MouseEvent<HTMLDivElement>) {
+    const selectedText = window.getSelection()?.toString().trim();
+    const selectionObject = window.getSelection();
+    if (!selectedText || !selectionObject?.rangeCount || !panelRef.current) {
+      setSelection(null);
+      return;
+    }
+    const range = selectionObject.getRangeAt(0);
+    if (!event.currentTarget.contains(range.commonAncestorContainer)) {
+      setSelection(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    const panelRect = panelRef.current.getBoundingClientRect();
+    setSelection({
+      text: selectedText.slice(0, 4_000),
+      left: Math.max(12, Math.min(rect.left - panelRect.left, panelRect.width - 230)),
+      top: Math.max(42, rect.bottom - panelRect.top + 8),
+    });
+  }
+
+  function addSelection(asSticky: boolean) {
+    if (!selection) return;
+    const selectedText = selection.text;
+    if (!asSticky) {
+      addMarkdownToNotebook(selectedText);
+      setSelection(null);
+      return;
+    }
+    const current = previewRef.current ?? {
+      pages: structuredClone(pages),
+      addedIds: [],
+      updatedIds: [],
+      createdPageIds: [],
+    };
+    const target = current.pages.find((page) => page.id === activePageId);
+    const element = target
+      ? createAIElement("sticky", { content: selectedText }, target.elements, target.id)
+      : null;
+    if (!target || !element) {
+      setError("There is no free space for a sticky note on this page.");
+      setSelection(null);
+      return;
+    }
+    setStagedPreview({
+      ...current,
+      pages: current.pages.map((page) => page.id === target.id
+        ? { ...page, elements: [...page.elements, element] }
+        : page),
+      addedIds: [...current.addedIds, element.id],
+    });
+    setSelection(null);
+  }
+
+  async function uploadDocument(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Documents must be 5 MB or smaller.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const response = await fetch("/api/agent/document", { method: "POST", body });
+      const result = await readJson(response);
+      if (!response.ok || typeof result.text !== "string" || typeof result.name !== "string") {
+        throw new Error(typeof result.error === "string" ? result.error : "The document could not be read.");
+      }
+      setDocument({
+        name: result.name,
+        text: result.text,
+        truncated: result.truncated === true,
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The document could not be read.");
+    } finally {
+      setUploading(false);
+      if (documentInputRef.current) documentInputRef.current.value = "";
+    }
+  }
+
+  function keepPreview() {
+    if (!preview) return;
+    if (!onKeepPreview(preview)) {
+      setError("Some changes no longer fit in free space. Discard or edit the preview before keeping it.");
+      return;
+    }
+    setStagedPreview(null);
+  }
+
+  const selectionStyle = selection
+    ? ({ left: selection.left, top: selection.top } as React.CSSProperties)
+    : undefined;
+
+  return (
+    <aside className="ai-agent-panel" aria-label="AI Agent">
+      <div className="ai-agent-panel-inner" ref={panelRef}>
+        <header className="ai-agent-header">
+          <div className="ai-agent-title">
+            <span className="ai-agent-mark"><HugeiconsIcon icon={AiMagicIcon} size={17} /></span>
+            <div><strong>AI Agent</strong><span>Notebook assistant</span></div>
+          </div>
+          <Button aria-label="Close AI Agent" className="ai-agent-close" onClick={onClose} size="icon-sm" variant="ghost">
+            <HugeiconsIcon icon={Cancel01Icon} size={18} />
+          </Button>
+        </header>
+
+        <div className="ai-agent-context">
+          <span className="ai-agent-context-label">CURRENT PAGE</span>
+          <p>{pageSummary.slice(0, 380)}</p>
+        </div>
+
+        <div className="ai-agent-mode" role="group" aria-label="Agent response mode">
+          <button aria-pressed={mode === "chat"} onClick={() => setMode("chat")} type="button">Reply in chat</button>
+          <button aria-pressed={mode === "write"} onClick={() => setMode("write")} type="button">Write to notebook</button>
+        </div>
+
+        <div className="ai-agent-messages" ref={scrollRef} aria-live="polite">
+          {!messages.length && (
+            <div className="ai-agent-welcome">
+              <span className="ai-agent-welcome-icon"><Sparkles size={18} /></span>
+              <h2>What would you like to work on?</h2>
+              <p>Ask about this page or attach a document to explore it together.</p>
+              <div className="ai-agent-suggestions">
+                {suggestions.map((suggestion) => (
+                  <button key={suggestion} onClick={() => void submitMessage(suggestion)} type="button">
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {messages.map((message) => (
+            <article className={`ai-agent-message ai-agent-message--${message.role}`} key={message.id}>
+              <div className="ai-agent-message-label">{message.role === "assistant" ? "AI Agent" : "You"}</div>
+              <div className="ai-agent-message-content" onMouseUp={message.role === "assistant" ? onReplyMouseUp : undefined}>
+                {message.content || (busy && message.role === "assistant" ? <span className="ai-agent-thinking">Thinking…</span> : null)}
+              </div>
+              {message.role === "assistant" && message.content.trim() && (
+                <Button
+                  className="ai-agent-add-reply"
+                  disabled={busy}
+                  onClick={() => addMarkdownToNotebook(message.content)}
+                  size="sm"
+                  variant="outline"
+                >
+                  <HugeiconsIcon icon={Add01Icon} size={15} /> Add to notebook
+                </Button>
+              )}
+            </article>
+          ))}
+        </div>
+        {selection && (
+          <div className="ai-agent-selection-popover" style={selectionStyle} role="toolbar" aria-label="Selected reply actions">
+            <button onClick={() => addSelection(false)} type="button"><HugeiconsIcon icon={Add01Icon} size={14} />Add selection</button>
+            <button onClick={() => addSelection(true)} type="button"><HugeiconsIcon icon={FileAddIcon} size={14} />Add as sticky</button>
+            <button onClick={() => { setInput(`Explain this selection: "${selection.text}"`); setSelection(null); inputRef.current?.focus(); }} type="button">Ask follow-up</button>
+          </div>
+        )}
+
+        {preview && (
+          <div className="ai-agent-preview-bar">
+            <span>{preview.addedIds.length + preview.createdPageIds.length} new · {preview.updatedIds.length} updated</span>
+            <Button onClick={keepPreview} size="sm"><Check size={14} /> Keep</Button>
+            <Button onClick={() => setStagedPreview(null)} size="sm" variant="outline"><X size={14} /> Discard</Button>
+          </div>
+        )}
+
+        {document && (
+          <div className="ai-agent-document">
+            <FileText size={15} />
+            <span title={document.name}>{document.name}{document.truncated ? " · excerpt" : ""}</span>
+            <button aria-label="Remove attached document" onClick={() => setDocument(null)} type="button"><X size={14} /></button>
+          </div>
+        )}
+        {error && <p className="ai-agent-error" role="alert">{error}</p>}
+
+        <form className="ai-agent-composer" onSubmit={(event) => { event.preventDefault(); void submitMessage(input); }}>
+          <input
+            accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+            className="ai-agent-file-input"
+            onChange={(event) => void uploadDocument(event.target.files?.[0])}
+            ref={documentInputRef}
+            type="file"
+          />
+          <textarea
+            aria-label="Message the AI Agent"
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void submitMessage(input);
+              }
+            }}
+            placeholder={mode === "write" ? "Describe what to add or change…" : "Ask anything about this page…"}
+            ref={inputRef}
+            rows={2}
+            value={input}
+          />
+          <div className="ai-agent-composer-footer">
+            <div className="ai-agent-composer-hint">
+              <Button aria-label="Upload a PDF or document (max 5 MB)" disabled={uploading || busy} onClick={() => documentInputRef.current?.click()} size="icon-sm" type="button" variant="ghost">
+                <Paperclip size={16} />
+              </Button>
+              <span>{uploading ? "Reading…" : "PDF, DOCX, TXT · max 5 MB"}</span>
+            </div>
+            <Button aria-label="Send message" disabled={busy || !input.trim()} size="icon-sm" type="submit">
+              <ArrowUp size={17} />
+            </Button>
+          </div>
+        </form>
+        <p className="ai-agent-footer-note">AI responses can be inaccurate. Review changes before keeping.</p>
+      </div>
+    </aside>
+  );
+}
