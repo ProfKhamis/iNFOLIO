@@ -1,4 +1,4 @@
-import { index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -22,6 +22,35 @@ export const notebooks = pgTable("notebooks", {
   index("notebooks_user_id_created_at_idx").on(table.userId, table.createdAt),
 ]);
 
+export const notebookPages = pgTable("notebook_pages", {
+  id: text("id").primaryKey(),
+  notebookId: integer("notebook_id")
+    .notNull()
+    .references(() => notebooks.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(),
+  template: text("template").notNull(),
+}, (table) => [
+  index("notebook_pages_notebook_id_position_idx").on(table.notebookId, table.position),
+]);
+
+export const pageElements = pgTable("page_elements", {
+  id: text("id").primaryKey(),
+  pageId: text("page_id")
+    .notNull()
+    .references(() => notebookPages.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(),
+  kind: text("kind").notNull(),
+  x: integer("x").notNull(),
+  y: integer("y").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+}, (table) => [
+  index("page_elements_page_id_position_idx").on(table.pageId, table.position),
+]);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Notebook = typeof notebooks.$inferSelect;
+export type NotebookPage = typeof notebookPages.$inferSelect;
+export type PageElement = typeof pageElements.$inferSelect;

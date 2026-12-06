@@ -1,468 +1,219 @@
-import React from 'react';
-import Link from 'next/link';
+import Link from "next/link";
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  Code2,
+  ImagePlus,
+  LayoutTemplate,
+  Link2,
+  ListChecks,
+  Shapes,
+  StickyNote,
+  Table2,
+  Type,
+} from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
+
+const features = [
+  {
+    icon: LayoutTemplate,
+    title: "Start with the right page",
+    description:
+      "Create a notebook for a project, class, or idea. Choose from blank, lined, dotted, planner, and other purpose-built page layouts.",
+  },
+  {
+    icon: Shapes,
+    title: "Build ideas your way",
+    description:
+      "Arrange text, sticky notes, shapes, code, equations, tables, lists, and checklists together on a flexible canvas.",
+  },
+  {
+    icon: Link2,
+    title: "Keep references close",
+    description:
+      "Add links with page details and thumbnails, preview supported videos and place uploaded images or files beside your notes.",
+  },
+  {
+    icon: Check,
+    title: "Pick up where you left off",
+    description:
+      "Your notebook pages save as you work. Duplicate a page, undo or redo edits, and switch page layouts as your thinking changes.",
+  },
+];
+
+const contentTools = [
+  { icon: Type, label: "Text" },
+  { icon: StickyNote, label: "Sticky notes" },
+  { icon: Shapes, label: "Shapes" },
+  { icon: ImagePlus, label: "Images & files" },
+  { icon: Link2, label: "Links & video" },
+  { icon: Table2, label: "Tables" },
+  { icon: Code2, label: "Code & equations" },
+  { icon: ListChecks, label: "Lists & checklists" },
+];
 
 export default function Home() {
   return (
-    <div>
-      <h2>Hello, my name is Blessing</h2>
-      <h3>I am a software developer</h3>
-      <h4>I have experience with React, TypeScript, and Node.js</h4>
-      <p>I am passionate about creating efficient and scalable web applications.</p>
-      <nav className="home-auth-links" aria-label="Account">
-        <Link href="/sign-in">Sign in</Link>
-        <Link href="/sign-up">Create an account</Link>
-      </nav>
+    <div className="landing-page">
+      <header className="landing-header">
+        <div className="landing-container landing-header-inner">
+          <Link className="landing-brand" href="/" aria-label="Infolio home">
+            <BrandMark />
+            <span>infolio</span>
+          </Link>
+          <nav className="landing-nav" aria-label="Main navigation">
+            <a className="landing-nav-section" href="#features">Features</a>
+            <a className="landing-nav-section" href="#how-it-works">How it works</a>
+            <Link className="landing-sign-in" href="/sign-in">Sign in</Link>
+            <Link className="landing-nav-cta" href="/sign-up">
+              Get started <ArrowRight aria-hidden="true" size={15} />
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main>
+        <section className="landing-container landing-hero" aria-labelledby="landing-title">
+          <div className="landing-hero-copy">
+            <span className="landing-eyebrow"><i /> A workspace for curious minds</span>
+            <h1 id="landing-title">Give every idea room to <em>take shape.</em></h1>
+            <p>
+              Infolio brings your notebooks, notes, and references into one
+              flexible space—so it is easier to capture a thought and keep
+              building on it.
+            </p>
+            <div className="landing-hero-actions">
+              <Link className="landing-button landing-button-primary" href="/sign-up">
+                Create your first notebook <ArrowRight aria-hidden="true" size={17} />
+              </Link>
+              <a className="landing-button landing-button-secondary" href="#features">
+                Explore the features
+              </a>
+            </div>
+            <div className="landing-save-note">
+              <Check aria-hidden="true" size={15} />
+              Your pages save automatically as you work.
+            </div>
+          </div>
+
+          <div className="landing-hero-art" aria-hidden="true">
+            <div className="landing-art-glow" />
+            <div className="landing-app-preview">
+              <div className="landing-preview-topbar">
+                <span className="landing-preview-brand"><BrandMark /> infolio</span>
+                <span className="landing-preview-status"><i /> Saved</span>
+              </div>
+              <div className="landing-preview-body">
+                <aside className="landing-preview-sidebar">
+                  <span className="landing-preview-small-label">YOUR NOTEBOOKS</span>
+                  <span className="landing-preview-nav-item is-current"><i /> Field notes</span>
+                  <span className="landing-preview-nav-item"><i /> Project ideas</span>
+                  <span className="landing-preview-nav-item"><i /> Reading list</span>
+                  <span className="landing-preview-page-count">3 pages</span>
+                </aside>
+                <div className="landing-preview-page">
+                  <span className="landing-preview-page-label">FIELD NOTES · 01</span>
+                  <h2>Ideas are better when they connect.</h2>
+                  <span className="landing-preview-rule landing-preview-rule-long" />
+                  <span className="landing-preview-rule" />
+                  <span className="landing-preview-rule landing-preview-rule-short" />
+                  <div className="landing-preview-sticky">
+                    <span>THOUGHT TO KEEP</span>
+                    <strong>What if these two things belong together?</strong>
+                  </div>
+                  <div className="landing-preview-link">
+                    <span className="landing-preview-link-icon"><Link2 size={15} /></span>
+                    <span><b>Reading for later</b><small>Article link · Preview</small></span>
+                    <ArrowRight size={14} />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="landing-art-caption"><BookOpen size={15} /> A little more space to think</div>
+          </div>
+        </section>
+
+        <section className="landing-tool-strip" aria-label="Notebook content tools">
+          <div className="landing-container landing-tool-strip-inner">
+            <span className="landing-tool-strip-heading">Make a page your own</span>
+            <div className="landing-tool-list">
+              {contentTools.map(({ icon: Icon, label }) => (
+                <span className="landing-tool-item" key={label}>
+                  <Icon aria-hidden="true" size={15} />
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-container landing-features" id="features" aria-labelledby="features-title">
+          <div className="landing-section-heading">
+            <span className="landing-section-kicker">A flexible toolkit</span>
+            <h2 id="features-title">From first thought to finished page.</h2>
+            <p>
+              Keep your material together, then shape each page around the way
+              you like to work.
+            </p>
+          </div>
+          <div className="landing-feature-grid">
+            {features.map(({ icon: Icon, title, description }, index) => (
+              <article className="landing-feature-card" key={title}>
+                <span className={`landing-feature-icon landing-feature-icon-${index + 1}`}>
+                  <Icon aria-hidden="true" size={19} />
+                </span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="landing-workflow" id="how-it-works" aria-labelledby="workflow-title">
+          <div className="landing-container">
+            <div className="landing-section-heading">
+              <span className="landing-section-kicker">A simple way to begin</span>
+              <h2 id="workflow-title">Make a space. Add what matters. Keep going.</h2>
+            </div>
+            <ol className="landing-steps">
+              <li>
+                <span className="landing-step-number">01</span>
+                <div><h3>Create a notebook</h3><p>Give a project or interest its own home and choose a cover and starting layout.</p></div>
+              </li>
+              <li>
+                <span className="landing-step-number">02</span>
+                <div><h3>Bring your thinking together</h3><p>Add notes, visual elements, files, and useful links to the pages you create.</p></div>
+              </li>
+              <li>
+                <span className="landing-step-number">03</span>
+                <div><h3>Return whenever you need</h3><p>Your work is saved to your account, ready for the next idea or edit.</p></div>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <section className="landing-container landing-final-cta" aria-labelledby="landing-cta-title">
+          <div>
+            <span className="landing-section-kicker">Ready when you are</span>
+            <h2 id="landing-cta-title">Start with one page.</h2>
+            <p>Make a notebook for whatever you are figuring out.</p>
+          </div>
+          <Link className="landing-button landing-button-primary" href="/sign-up">
+            Get started with Infolio <ArrowRight aria-hidden="true" size={17} />
+          </Link>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <div className="landing-container landing-footer-inner">
+          <Link className="landing-brand" href="/" aria-label="Infolio home">
+            <BrandMark />
+            <span>infolio</span>
+          </Link>
+          <span>Notes, references, and ideas in one place.</span>
+        </div>
+      </footer>
     </div>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  wrapper: {
-    minHeight: '100vh',
-    backgroundColor: '#09090b',
-    color: '#fafafa',
-    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-    position: 'relative',
-    overflowX: 'hidden',
-  },
-  glowTopLeft: {
-    position: 'absolute',
-    top: '-150px',
-    left: '-150px',
-    width: '500px',
-    height: '500px',
-    background: 'radial-gradient(circle, rgba(56, 189, 248, 0.15) 0%, transparent 70%)',
-    pointerEvents: 'none',
-  },
-  glowTopRight: {
-    position: 'absolute',
-    top: '-150px',
-    right: '-150px',
-    width: '500px',
-    height: '500px',
-    background: 'radial-gradient(circle, rgba(168, 85, 247, 0.15) 0%, transparent 70%)',
-    pointerEvents: 'none',
-  },
-  navbar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 50,
-    backdropFilter: 'blur(12px)',
-    backgroundColor: 'rgba(9, 9, 11, 0.8)',
-    borderBottom: '1px solid rgba(39, 39, 42, 0.8)',
-  },
-  navContainer: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '1rem 1.5rem',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  brand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.6rem',
-    textDecoration: 'none',
-    color: '#fafafa',
-  },
-  brandIcon: {
-    width: '32px',
-    height: '32px',
-    borderRadius: '8px',
-    background: 'linear-gradient(135deg, #38bdf8, #818cf8)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '1rem',
-    fontWeight: 700,
-  },
-  brandText: {
-    fontSize: '1.2rem',
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-  },
-  brandVersion: {
-    fontSize: '0.7rem',
-    fontWeight: 600,
-    padding: '0.15rem 0.45rem',
-    borderRadius: '9999px',
-    backgroundColor: '#27272a',
-    color: '#38bdf8',
-    border: '1px solid #3f3f46',
-  },
-  navLinks: {
-    display: 'flex',
-    gap: '1.75rem',
-    alignItems: 'center',
-  },
-  navLink: {
-    color: '#a1a1aa',
-    textDecoration: 'none',
-    fontSize: '0.9rem',
-    fontWeight: 500,
-    transition: 'color 0.2s',
-  },
-  navAuth: {
-    display: 'flex',
-    gap: '0.75rem',
-    alignItems: 'center',
-  },
-  signInBtn: {
-    color: '#fafafa',
-    textDecoration: 'none',
-    fontSize: '0.875rem',
-    fontWeight: 500,
-    padding: '0.5rem 1rem',
-    borderRadius: '8px',
-    transition: 'background-color 0.2s',
-  },
-  getStartedNavBtn: {
-    backgroundColor: '#38bdf8',
-    color: '#09090b',
-    textDecoration: 'none',
-    fontSize: '0.875rem',
-    fontWeight: 600,
-    padding: '0.5rem 1rem',
-    borderRadius: '8px',
-    transition: 'opacity 0.2s',
-  },
-  heroSection: {
-    maxWidth: '1000px',
-    margin: '0 auto',
-    padding: '5rem 1.5rem 4rem 1.5rem',
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  heroBadge: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    padding: '0.4rem 1rem',
-    borderRadius: '9999px',
-    backgroundColor: 'rgba(39, 39, 42, 0.6)',
-    border: '1px solid #3f3f46',
-    fontSize: '0.825rem',
-    fontWeight: 500,
-    color: '#e4e4e7',
-    marginBottom: '2rem',
-  },
-  badgePulse: {
-    width: '8px',
-    height: '8px',
-    borderRadius: '50%',
-    backgroundColor: '#38bdf8',
-    boxShadow: '0 0 8px #38bdf8',
-  },
-  heroTitle: {
-    fontSize: 'clamp(2.5rem, 5vw, 4.25rem)',
-    fontWeight: 800,
-    lineHeight: 1.15,
-    letterSpacing: '-0.035em',
-    margin: '0 0 1.5rem 0',
-  },
-  gradientText: {
-    background: 'linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #c084fc 100%)',
-    WebkitBackgroundClip: 'text',
-    WebkitTextFillColor: 'transparent',
-  },
-  heroSubtitle: {
-    fontSize: 'clamp(1rem, 2vw, 1.25rem)',
-    color: '#a1a1aa',
-    lineHeight: 1.6,
-    maxWidth: '720px',
-    margin: '0 0 2.5rem 0',
-  },
-  ctaGroup: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '1rem',
-    justifyContent: 'center',
-    marginBottom: '3.5rem',
-  },
-  primaryCta: {
-    padding: '0.85rem 2rem',
-    borderRadius: '10px',
-    background: 'linear-gradient(135deg, #38bdf8, #60a5fa)',
-    color: '#09090b',
-    fontWeight: 700,
-    fontSize: '1rem',
-    textDecoration: 'none',
-    boxShadow: '0 10px 25px -5px rgba(56, 189, 248, 0.4)',
-    transition: 'transform 0.2s, box-shadow 0.2s',
-  },
-  secondaryCta: {
-    padding: '0.85rem 2rem',
-    borderRadius: '10px',
-    backgroundColor: 'rgba(24, 24, 27, 0.8)',
-    border: '1px solid #3f3f46',
-    color: '#fafafa',
-    fontWeight: 600,
-    fontSize: '1rem',
-    textDecoration: 'none',
-    transition: 'background-color 0.2s, border-color 0.2s',
-  },
-  terminalBox: {
-    width: '100%',
-    maxWidth: '480px',
-    backgroundColor: '#18181b',
-    border: '1px solid #27272a',
-    borderRadius: '12px',
-    overflow: 'hidden',
-    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
-    marginBottom: '4rem',
-  },
-  terminalHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    padding: '0.6rem 1rem',
-    backgroundColor: '#121214',
-    borderBottom: '1px solid #27272a',
-  },
-  dotRed: { width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444' },
-  dotYellow: { width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#eab308' },
-  dotGreen: { width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#22c55e' },
-  terminalTitle: { marginLeft: 'auto', fontSize: '0.75rem', color: '#71717a' },
-  terminalContent: {
-    padding: '1rem 1.25rem',
-    fontFamily: 'monospace',
-    fontSize: '0.925rem',
-    display: 'flex',
-    gap: '0.75rem',
-    alignItems: 'center',
-    textAlign: 'left',
-  },
-  terminalPrompt: { color: '#38bdf8', fontWeight: 700 },
-  terminalCommand: { color: '#e4e4e7' },
-  stackBanner: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '1rem',
-    width: '100%',
-  },
-  stackLabel: {
-    fontSize: '0.75rem',
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    color: '#71717a',
-  },
-  stackPills: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '0.6rem',
-    justifyContent: 'center',
-  },
-  stackPill: {
-    fontSize: '0.8rem',
-    fontWeight: 500,
-    color: '#a1a1aa',
-    backgroundColor: 'rgba(24, 24, 27, 0.7)',
-    border: '1px solid #27272a',
-    padding: '0.4rem 0.85rem',
-    borderRadius: '9999px',
-  },
-  featuresSection: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '5rem 1.5rem',
-  },
-  sectionHeader: {
-    textAlign: 'center',
-    maxWidth: '700px',
-    margin: '0 auto 3.5rem auto',
-  },
-  sectionBadge: {
-    fontSize: '0.75rem',
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    color: '#38bdf8',
-    marginBottom: '0.5rem',
-    display: 'block',
-  },
-  sectionTitle: {
-    fontSize: 'clamp(1.75rem, 3.5vw, 2.5rem)',
-    fontWeight: 800,
-    letterSpacing: '-0.025em',
-    margin: '0 0 1rem 0',
-  },
-  sectionSubtitle: {
-    fontSize: '1rem',
-    color: '#a1a1aa',
-    lineHeight: 1.6,
-    margin: 0,
-  },
-  featuresGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-    gap: '1.5rem',
-  },
-  featureCard: {
-    backgroundColor: '#18181b',
-    border: '1px solid #27272a',
-    borderRadius: '16px',
-    padding: '2rem',
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative',
-    transition: 'border-color 0.2s, transform 0.2s',
-  },
-  featureIconBox: {
-    width: '48px',
-    height: '48px',
-    borderRadius: '12px',
-    backgroundColor: '#27272a',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '1.5rem',
-    marginBottom: '1.25rem',
-  },
-  featureTitle: {
-    fontSize: '1.25rem',
-    fontWeight: 700,
-    margin: '0 0 0.75rem 0',
-    color: '#fafafa',
-  },
-  featureDescription: {
-    fontSize: '0.9rem',
-    color: '#a1a1aa',
-    lineHeight: 1.6,
-    margin: '0 0 1.5rem 0',
-  },
-  featureTag: {
-    marginTop: 'auto',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    color: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
-    border: '1px solid rgba(56, 189, 248, 0.2)',
-    padding: '0.25rem 0.6rem',
-    borderRadius: '6px',
-    alignSelf: 'flex-start',
-  },
-  stepsSection: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '2rem 1.5rem 5rem 1.5rem',
-  },
-  stepsCard: {
-    backgroundColor: '#121215',
-    border: '1px solid #27272a',
-    borderRadius: '20px',
-    padding: '3rem 2rem',
-    textAlign: 'center',
-  },
-  stepsTitle: {
-    fontSize: '1.75rem',
-    fontWeight: 800,
-    marginBottom: '2.5rem',
-  },
-  stepsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-    gap: '2rem',
-    textAlign: 'left',
-  },
-  stepItem: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.5rem',
-  },
-  stepNumber: {
-    width: '36px',
-    height: '36px',
-    borderRadius: '50%',
-    backgroundColor: '#38bdf8',
-    color: '#09090b',
-    fontWeight: 800,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '1.1rem',
-    marginBottom: '0.5rem',
-  },
-  stepHeading: {
-    fontSize: '1.15rem',
-    fontWeight: 700,
-    margin: 0,
-    color: '#fafafa',
-  },
-  stepText: {
-    fontSize: '0.875rem',
-    color: '#a1a1aa',
-    lineHeight: 1.5,
-    margin: 0,
-  },
-  ctaBannerSection: {
-    maxWidth: '1000px',
-    margin: '0 auto',
-    padding: '0 1.5rem 5rem 1.5rem',
-  },
-  ctaBanner: {
-    background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.15) 0%, rgba(168, 85, 247, 0.15) 100%)',
-    border: '1px solid rgba(56, 189, 248, 0.3)',
-    borderRadius: '20px',
-    padding: '3.5rem 2rem',
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '1rem',
-  },
-  ctaBannerTitle: {
-    fontSize: 'clamp(1.75rem, 3vw, 2.25rem)',
-    fontWeight: 800,
-    margin: 0,
-  },
-  ctaBannerText: {
-    fontSize: '1rem',
-    color: '#a1a1aa',
-    maxWidth: '550px',
-    margin: 0,
-  },
-  ctaBannerButtons: {
-    marginTop: '1rem',
-  },
-  ctaBannerBtn: {
-    backgroundColor: '#38bdf8',
-    color: '#09090b',
-    fontWeight: 700,
-    fontSize: '1rem',
-    padding: '0.85rem 2rem',
-    borderRadius: '10px',
-    textDecoration: 'none',
-    boxShadow: '0 10px 20px -5px rgba(56, 189, 248, 0.4)',
-  },
-  footer: {
-    borderTop: '1px solid #27272a',
-    backgroundColor: '#09090b',
-    padding: '2.5rem 1.5rem',
-  },
-  footerContainer: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '1rem',
-    textAlign: 'center',
-  },
-  footerBrand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-  },
-  footerCopyright: {
-    fontSize: '0.875rem',
-    color: '#71717a',
-    margin: 0,
-  },
-  authorLink: {
-    color: '#a1a1aa',
-    textDecoration: 'underline',
-  },
-};

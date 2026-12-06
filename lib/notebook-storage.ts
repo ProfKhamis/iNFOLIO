@@ -75,12 +75,41 @@ export async function uploadNotebookCover(
   );
 }
 
+export async function uploadNotebookAsset(
+  key: string,
+  content: Uint8Array,
+  contentType: string,
+  disposition: "inline" | "attachment",
+  filename?: string,
+): Promise<void> {
+  const { client, bucket } = getStorageConfig();
+  const contentDisposition =
+    disposition === "attachment" && filename
+      ? `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+      : disposition;
+  await client.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: content,
+      ContentLength: content.byteLength,
+      ContentType: contentType,
+      ContentDisposition: contentDisposition,
+    }),
+  );
+}
+
 export async function deleteNotebookCover(key: string): Promise<void> {
   const { client, bucket } = getStorageConfig();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
 
 export async function getNotebookCover(key: string) {
+  const { client, bucket } = getStorageConfig();
+  return client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+export async function getNotebookAsset(key: string) {
   const { client, bucket } = getStorageConfig();
   return client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
 }
