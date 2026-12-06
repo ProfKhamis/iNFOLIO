@@ -125,7 +125,7 @@ export async function POST(request: Request) {
     }
 
     const { messages, context, mode, toolRound } = parsedBody.data;
-    const model = process.env.AI_MODEL || "anthropic/claude-haiku-5.5";
+    const model = process.env.AI_MODEL || "google/gemini-4-argon";
     const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
     const requestMessages = [
       {
