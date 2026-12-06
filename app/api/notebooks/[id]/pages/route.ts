@@ -19,7 +19,7 @@ type PageInput = { id: string; template: string; elements: ElementInput[] };
 
 const ELEMENT_KINDS = new Set([
   "text", "sticky", "shape", "image", "file", "link", "table", "code",
-  "equation", "list", "ordered-list", "checklist",
+  "equation", "list", "ordered-list", "checklist", "stroke",
 ]);
 
 function parseNotebookId(value: string): number | null {
@@ -57,6 +57,38 @@ function isValidElementData(
     if (!["rectangle", "ellipse", "line", "arrow"].includes(String(data.variant))) return false;
     if (data.reverseX !== undefined && typeof data.reverseX !== "boolean") return false;
     if (data.reverseY !== undefined && typeof data.reverseY !== "boolean") return false;
+  }
+  if (kind === "stroke") {
+    if (
+      !["pen", "pencil", "highlighter"].includes(String(data.tool)) ||
+      typeof data.color !== "string" ||
+      !/^#[\da-f]{6}$/i.test(data.color) ||
+      typeof data.size !== "number" ||
+      !Number.isFinite(data.size) ||
+      data.size < 1 ||
+      data.size > 48 ||
+      typeof data.opacity !== "number" ||
+      !Number.isFinite(data.opacity) ||
+      data.opacity < 0.1 ||
+      data.opacity > 1 ||
+      !Array.isArray(data.points) ||
+      data.points.length < 1 ||
+      data.points.length > 2000 ||
+      data.points.some((point) =>
+        !isRecord(point) ||
+        typeof point.x !== "number" ||
+        !Number.isFinite(point.x) ||
+        point.x < 0 ||
+        point.x > 100 ||
+        typeof point.y !== "number" ||
+        !Number.isFinite(point.y) ||
+        point.y < 0 ||
+        point.y > 100 ||
+        typeof point.pressure !== "number" ||
+        !Number.isFinite(point.pressure) ||
+        point.pressure < 0 ||
+        point.pressure > 1)
+    ) return false;
   }
   if (kind === "link") {
     if (typeof data.url !== "string" || data.url.length > 2048) return false;
@@ -125,6 +157,7 @@ function parseDocument(value: unknown, userId: number, notebookId: number): Page
   const ids = new Set<string>();
   const elementIds = new Set<string>();
   let totalElements = 0;
+  let totalStrokePoints = 0;
   const pages: PageInput[] = [];
 
   for (const candidate of value.pages) {
@@ -162,6 +195,11 @@ function parseDocument(value: unknown, userId: number, notebookId: number): Page
         !isRecord(rawElement.data) ||
         !isValidElementData(rawElement.kind, rawElement.data, userId, notebookId)
       ) return null;
+      const elementData = rawElement.data;
+      if (rawElement.kind === "stroke" && isRecord(elementData) && Array.isArray(elementData.points)) {
+        totalStrokePoints += elementData.points.length;
+        if (totalStrokePoints > 50_000) return null;
+      }
       elementIds.add(rawElement.id);
       elements.push({
         id: rawElement.id,

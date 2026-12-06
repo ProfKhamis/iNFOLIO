@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import katex from "katex";
 import {
+  AiMagicIcon,
   ArrowLeft01Icon,
   Cancel01Icon,
   Copy01Icon,
@@ -19,6 +20,7 @@ import {
   ZoomOutAreaIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { PanelImperativeHandle } from "react-resizable-panels";
 import {
   ArrowDown, ArrowRight, ArrowUp, Code2, Copy, Hand, ImagePlus, Link2, List, ListChecks, ListOrdered,
   MousePointer2, Paperclip, Plus, Shapes, StickyNote, Table2, Trash2, Type,
@@ -29,22 +31,161 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { NOTEBOOK_TEMPLATES } from "@/lib/notebook-options";
+import { AIAgentSidebar, type AgentPreview } from "@/components/ai-agent-sidebar";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { findAIElementPosition } from "@/lib/notebooks/element-factory";
+import type { AIElementKind, NotebookPage } from "@/lib/notebooks/elements";
 
-type ElementKind = "text" | "sticky" | "shape" | "image" | "file" | "link" | "table" | "code" | "equation" | "list" | "ordered-list" | "checklist";
+type ElementKind = "text" | "sticky" | "shape" | "image" | "file" | "link" | "table" | "code" | "equation" | "list" | "ordered-list" | "checklist" | "stroke";
 type Element = { id: string; kind: ElementKind; x: number; y: number; width: number; height: number; data: Record<string, unknown> };
 type Page = { id: string; template: string; elements: Element[] };
 type Props = { notebook: { id: number; name: string; template: string } };
+type TrayTool = "pen" | "pencil" | "highlighter" | "eraser" | "lasso";
+type InkTool = Exclude<TrayTool, "eraser" | "lasso">;
+type WorkspaceTool = "select" | "hand" | "lasso" | "text" | "sticky" | "shape" | "pen" | "pencil" | "highlighter" | "eraser";
+type InkPoint = { x: number; y: number; pressure: number };
+type InkSettings = { color: string; size: number; opacity: number };
+type StrokeData = InkSettings & { tool: InkTool; points: InkPoint[] };
+const AI_ELEMENT_KINDS = new Set<ElementKind>([
+  "text", "sticky", "code", "equation", "list", "ordered-list", "checklist", "table",
+]);
 type Drag =
   | { kind: "move"; pageId: string; x: number; y: number; items: Array<{ id: string; x: number; y: number; width: number; height: number }> }
   | { kind: "resize"; pageId: string; id: string; x: number; y: number; originX: number; originY: number; width: number; height: number }
   | { kind: "shape" | "lasso"; pageId: string; x: number; y: number; endX: number; endY: number }
+  | { kind: "ink"; pageId: string; data: StrokeData }
+  | { kind: "erase"; pageId: string; mode: "stroke" | "pixel"; size: number; points: InkPoint[] }
   | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number };
+
+function isAIElementKind(kind: ElementKind): kind is AIElementKind {
+  return AI_ELEMENT_KINDS.has(kind);
+}
 
 const COLORS = ["#fff2a8", "#ffd9df", "#d9f3e5", "#dce9ff", "#eadfff"];
 const TEXT_COLORS = ["#292a38", "#6658b4", "#1a9db7", "#df4969", "#e7a91b", "#25a879"];
+const INK_COLORS = ["#292a38", "#6658b4", "#1a9db7", "#df4969", "#e7a91b", "#25a879", "#e7c928", "#e8a4b1"];
+const DEFAULT_INK_SETTINGS: Record<TrayTool, InkSettings> = {
+  pen: { color: "#292a38", size: 3, opacity: 1 },
+  pencil: { color: "#6658b4", size: 3, opacity: 0.82 },
+  highlighter: { color: "#e7c928", size: 12, opacity: 0.36 },
+  eraser: { color: "#e8a4b1", size: 22, opacity: 1 },
+  lasso: { color: "#6658b4", size: 2, opacity: 0.85 },
+};
 const initialPage: Page = { id: "initial-page", template: "blank", elements: [] };
 const text = (element: Element, key: string, fallback = "") =>
   typeof element.data[key] === "string" ? element.data[key] as string : fallback;
+
+function getStrokeData(item: Element): StrokeData | null {
+  if (item.kind !== "stroke" ||
+    (item.data.tool !== "pen" && item.data.tool !== "pencil" && item.data.tool !== "highlighter") ||
+    typeof item.data.color !== "string" ||
+    typeof item.data.size !== "number" ||
+    typeof item.data.opacity !== "number" ||
+    !Array.isArray(item.data.points)) return null;
+  const points = item.data.points.filter((value): value is InkPoint =>
+    isRecord(value) &&
+    typeof value.x === "number" &&
+    typeof value.y === "number" &&
+    typeof value.pressure === "number");
+  return {
+    tool: item.data.tool,
+    color: item.data.color,
+    size: item.data.size,
+    opacity: item.data.opacity,
+    points,
+  };
+}
+
+function InkSegments({ data, points, scale = 1 }: { data: StrokeData; points: InkPoint[]; scale?: number }) {
+  const width = data.size * scale * (data.tool === "highlighter" ? 2.8 : 1);
+  if (points.length === 1) {
+    return <circle cx={points[0].x} cy={points[0].y} r="0.2" fill={data.color} stroke={data.color} strokeWidth={width} vectorEffect={scale === 1 ? "non-scaling-stroke" : undefined} opacity={data.opacity} />;
+  }
+  return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+    {points.slice(1).map((point, index) => {
+      const previous = points[index];
+      const pressure = (previous.pressure + point.pressure) / 2;
+      const pressureWidth = width * (data.tool === "highlighter" ? 0.8 + pressure * 0.4 : 0.22 + pressure * 0.78);
+      return <g key={index}>
+        {data.tool === "pencil" && <line
+          x1={previous.x} y1={previous.y} x2={point.x} y2={point.y}
+          stroke={data.color} strokeWidth={pressureWidth * 1.65} strokeOpacity={data.opacity * 0.22}
+          vectorEffect={scale === 1 ? "non-scaling-stroke" : undefined}
+        />}
+        <line
+          x1={previous.x} y1={previous.y} x2={point.x} y2={point.y}
+          stroke={data.color} strokeWidth={pressureWidth}
+          strokeOpacity={data.opacity * (data.tool === "pencil" ? 0.72 : 1)}
+          vectorEffect={scale === 1 ? "non-scaling-stroke" : undefined}
+        />
+        {data.tool === "pencil" && <line
+          x1={previous.x} y1={previous.y} x2={point.x} y2={point.y}
+          stroke="#fff" strokeWidth={Math.max(0.35, pressureWidth * 0.16)}
+          strokeDasharray={`${Math.max(0.35, pressureWidth * 0.22)} ${Math.max(0.5, pressureWidth * 0.42)}`}
+          strokeOpacity={0.28}
+          vectorEffect={scale === 1 ? "non-scaling-stroke" : undefined}
+        />}
+      </g>;
+    })}
+  </g>;
+}
+
+function ToolIllustration({ tool, color }: { tool: TrayTool; color: string }) {
+  const id = `workspace-tool-${tool}`;
+  return <svg aria-hidden="true" className={`workspace-tool-object workspace-tool-object--${tool}`} viewBox="0 0 100 72">
+    <defs>
+      <linearGradient id={`${id}-body`} x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stopColor="#fff" stopOpacity="0.92" />
+        <stop offset="0.25" stopColor={color} />
+        <stop offset="0.68" stopColor={color} />
+        <stop offset="1" stopColor="#312a45" stopOpacity="0.78" />
+      </linearGradient>
+      <linearGradient id={`${id}-metal`} x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stopColor="#fff" />
+        <stop offset="0.48" stopColor="#c5c6d0" />
+        <stop offset="1" stopColor="#737482" />
+      </linearGradient>
+      <linearGradient id={`${id}-eraser`} x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stopColor="#fff4f5" />
+        <stop offset="0.5" stopColor={color} />
+        <stop offset="1" stopColor="#9b6070" />
+      </linearGradient>
+    </defs>
+    {tool === "pen" && <>
+      <path d="M18 57 67 18" stroke="#262332" strokeWidth="20" strokeLinecap="round" opacity="0.2" />
+      <path d="M18 54 68 15" stroke={`url(#${id}-body)`} strokeWidth="16" strokeLinecap="round" />
+      <path d="M26 48 62 20" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" opacity="0.75" />
+      <path d="m66 13 13-7-5 15-8 3" fill={`url(#${id}-metal)`} stroke="#7b7b88" strokeWidth="1" />
+      <path d="m17 48-7 9 13 1" fill="#353344" stroke="#252330" strokeWidth="1.5" />
+      <path d="m29 45 4 5" stroke={`url(#${id}-metal)`} strokeWidth="3" />
+    </>}
+    {tool === "pencil" && <>
+      <path d="m15 53 49-36 11 14-49 36z" fill={`url(#${id}-body)`} stroke="#493b59" strokeWidth="1.5" />
+      <path d="m15 53-8 13 19-5" fill="#e7c998" stroke="#8f7552" strokeWidth="1.2" />
+      <path d="m7 66 8-13 11 14z" fill="#5a4035" />
+      <path d="m28 44 10 14" stroke="#fff" strokeWidth="2" opacity="0.68" />
+      <path d="m62 18 5-4 12 14-5 4" fill={`url(#${id}-metal)`} />
+    </>}
+    {tool === "highlighter" && <>
+      <path d="m18 51 41-34 18 22-41 33z" fill={`url(#${id}-body)`} stroke="#8b7b38" strokeWidth="1.5" opacity="0.88" />
+      <path d="m18 51 12-10 18 22-12 9z" fill="#fff3a7" opacity="0.7" />
+      <path d="m58 17 9-7 18 22-8 7z" fill="#fff" opacity="0.36" />
+      <path d="m18 51-5 13 14-4" fill="#e7cf59" stroke="#8b7b38" strokeWidth="1" />
+    </>}
+    {tool === "eraser" && <>
+      <path d="m20 45 18-21a7 7 0 0 1 10-1l24 20a7 7 0 0 1 1 10L55 74a7 7 0 0 1-10 1L21 55a7 7 0 0 1-1-10Z" fill="#262332" opacity="0.18" transform="translate(2 3)" />
+      <path d="m20 43 18-21a7 7 0 0 1 10-1l24 20a7 7 0 0 1 1 10L55 72a7 7 0 0 1-10 1L21 53a7 7 0 0 1-1-10Z" fill={`url(#${id}-eraser)`} stroke="#aa7481" strokeWidth="1.5" />
+      <path d="m37 24 30 25-13 16-30-25z" fill="#fff" opacity="0.32" />
+      <path d="m38 23 30 25" stroke={`url(#${id}-metal)`} strokeWidth="2" opacity="0.8" />
+    </>}
+    {tool === "lasso" && <>
+      <path d="M25 50c-15-6-10-28 9-31 16-3 32 7 34 21 3 19-18 25-29 13-7-8-1-17 8-18 10-1 16 6 14 14" fill="none" stroke="#272532" strokeWidth="7" strokeLinecap="round" opacity="0.16" />
+      <path d="M24 47c-15-6-10-28 9-31 16-3 32 7 34 21 3 19-18 25-29 13-7-8-1-17 8-18 10-1 16 6 14 14" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" />
+      <path d="m58 43 20 22" stroke={`url(#${id}-metal)`} strokeWidth="5" strokeLinecap="round" />
+      <circle cx="79" cy="66" r="4" fill={color} stroke="#fff" strokeWidth="1" />
+    </>}
+  </svg>;
+}
 
 function Tip({ label, children }: { label: string; children: React.ReactElement }) {
   return <Tooltip><TooltipTrigger render={children} /><TooltipContent>{label}</TooltipContent></Tooltip>;
@@ -104,6 +245,13 @@ async function readResponse(response: Response): Promise<Record<string, unknown>
 function Contents({ item, onEdit, onCheckpoint, onCheck }: {
   item: Element; onEdit: (key: string, value: unknown) => void; onCheckpoint: () => void; onCheck: (index: number) => void;
 }) {
+  if (item.kind === "stroke") {
+    const data = getStrokeData(item);
+    if (!data) return null;
+    return <svg aria-hidden="true" className={`workspace-ink-svg workspace-ink-svg--${data.tool}`} viewBox="0 0 100 100" preserveAspectRatio="none">
+      <InkSegments data={data} points={data.points} />
+    </svg>;
+  }
   const size = text(item, "size", "medium");
   const fontSize = size === "small" ? 16 : size === "large" ? 30 : 22;
   const field = (key: string, fallback = "") => (
@@ -184,14 +332,39 @@ function Contents({ item, onEdit, onCheckpoint, onCheck }: {
   return field("content", item.kind === "sticky" ? "Your note…" : "");
 }
 
+function PageInkThumbnail({ page }: { page: Page }) {
+  const strokes = page.elements.flatMap((item) => {
+    const data = getStrokeData(item);
+    if (!data) return [];
+    return [{
+      item,
+      data,
+      points: data.points.map((point) => ({
+        ...point,
+        x: item.x + point.x / 100 * item.width,
+        y: item.y + point.y / 100 * item.height,
+      })),
+    }];
+  });
+  if (!strokes.length) return null;
+  return <svg aria-hidden="true" className="workspace-ink-thumbnail" viewBox="0 0 100 100" preserveAspectRatio="none">
+    {strokes.map(({ item, data, points }) => <InkSegments key={item.id} data={data} points={points} scale={0.22} />)}
+  </svg>;
+}
+
 export function NotebookWorkspaceEditor({ notebook }: Props) {
   const [pages, setPages] = React.useState<Page[]>([{ ...initialPage, template: notebook.template }]);
   const [activePageId, setActivePageId] = React.useState(initialPage.id);
-  const [tool, setTool] = React.useState<"select" | "hand" | "lasso" | "text" | "sticky" | "shape">("select");
+  const [tool, setTool] = React.useState<WorkspaceTool>("select");
   const [shape, setShape] = React.useState("rectangle");
   const [stickyColor, setStickyColor] = React.useState(COLORS[0]);
+  const [inkSettings, setInkSettings] = React.useState<Record<TrayTool, InkSettings>>(() => structuredClone(DEFAULT_INK_SETTINGS));
+  const [eraserMode, setEraserMode] = React.useState<"stroke" | "pixel">("stroke");
+  const [toolPopover, setToolPopover] = React.useState<TrayTool | "shape" | null>(null);
   const [zoom, setZoom] = React.useState(100);
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [agentOpen, setAgentOpen] = React.useState(false);
+  const [agentPreview, setAgentPreview] = React.useState<AgentPreview | null>(null);
   const [selected, setSelected] = React.useState<string[]>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [status, setStatus] = React.useState("loading");
@@ -200,6 +373,7 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
   const [canUndo, setCanUndo] = React.useState(false);
   const [canRedo, setCanRedo] = React.useState(false);
   const [preview, setPreview] = React.useState<{ pageId: string; kind: "shape" | "lasso"; x: number; y: number; width: number; height: number } | null>(null);
+  const [inkPreview, setInkPreview] = React.useState<{ pageId: string; data: StrokeData } | null>(null);
   const pagesRef = React.useRef(pages);
   const selectedRef = React.useRef(selected);
   const drag = React.useRef<Drag | null>(null);
@@ -210,14 +384,24 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
   const saving = React.useRef<Promise<boolean>>(Promise.resolve(true));
   const failedLoad = React.useRef(false);
   const scroll = React.useRef<HTMLDivElement>(null);
+  const agentPanelRef = React.useRef<PanelImperativeHandle | null>(null);
   const imageInput = React.useRef<HTMLInputElement>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const activePage = pages.find((page) => page.id === activePageId) ?? pages[0];
+  const workspacePages = agentPreview?.pages ?? pages;
   const selectedSet = React.useMemo(() => new Set(selected), [selected]);
   const contextualItem = selected.length === 1 ? activePage?.elements.find((item) => item.id === selected[0]) : undefined;
 
   React.useEffect(() => { pagesRef.current = pages; }, [pages]);
   React.useEffect(() => { selectedRef.current = selected; }, [selected]);
+  React.useEffect(() => {
+    if (agentOpen) {
+      agentPanelRef.current?.expand();
+      agentPanelRef.current?.resize("34%");
+    } else {
+      agentPanelRef.current?.collapse();
+    }
+  }, [agentOpen]);
   function checkpoint() {
     undoStack.current = [...undoStack.current.slice(-99), structuredClone(pagesRef.current)];
     redoStack.current = [];
@@ -322,6 +506,106 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
     commit(pagesRef.current.map((entry) => entry.id === pageId ? { ...entry, elements: [...entry.elements, item] } : entry));
     setSelected([item.id]);
   }
+  function keepAgentPreview(agentResult: AgentPreview): boolean {
+    const next: NotebookPage[] = structuredClone(pagesRef.current);
+    const previewById = new Map(agentResult.pages.map((page) => [page.id, page]));
+
+    for (const pageId of agentResult.createdPageIds) {
+      const createdPage = previewById.get(pageId);
+      if (createdPage && !next.some((page) => page.id === pageId)) {
+        next.push({ id: pageId, template: createdPage.template, elements: [] });
+      }
+    }
+
+    for (const elementId of agentResult.updatedIds) {
+      const sourcePage = agentResult.pages.find((page) => page.elements.some((item) => item.id === elementId));
+      const source = sourcePage?.elements.find((item) => item.id === elementId);
+      const targetPage = next.find((page) => page.id === sourcePage?.id);
+      const target = targetPage?.elements.find((item) => item.id === elementId);
+      if (source && target) target.data = structuredClone(source.data);
+    }
+
+    for (const elementId of agentResult.addedIds) {
+      const sourcePage = agentResult.pages.find((page) => page.elements.some((item) => item.id === elementId));
+      const source = sourcePage?.elements.find((item) => item.id === elementId);
+      const targetPage = next.find((page) => page.id === sourcePage?.id);
+      if (!source || !targetPage) continue;
+
+      if (!isAIElementKind(source.kind)) continue;
+      const position = findAIElementPosition(source.kind, source.data, targetPage.elements);
+      if (!position) {
+        setNotice("There is no longer free space for all AI changes. Discard the preview or make room, then try again.");
+        return false;
+      }
+      targetPage.elements.push({ ...structuredClone(source), ...position });
+    }
+
+    commit(next);
+    setActivePageId(agentResult.createdPageIds[agentResult.createdPageIds.length - 1] ?? activePageId);
+    setSelected(agentResult.addedIds);
+    setAgentPreview(null);
+    return true;
+  }
+  function makeStrokeElement(data: StrokeData): Element {
+    const minX = Math.min(...data.points.map((entry) => entry.x));
+    const minY = Math.min(...data.points.map((entry) => entry.y));
+    const maxX = Math.max(...data.points.map((entry) => entry.x));
+    const maxY = Math.max(...data.points.map((entry) => entry.y));
+    const x = Math.max(0, Math.floor(minX - 1));
+    const y = Math.max(0, Math.floor(minY - 1));
+    const right = Math.min(100, Math.ceil(maxX + 1));
+    const bottom = Math.min(100, Math.ceil(maxY + 1));
+    const width = Math.max(1, right - x);
+    const height = Math.max(1, bottom - y);
+    return {
+      id: crypto.randomUUID(),
+      kind: "stroke",
+      x,
+      y,
+      width,
+      height,
+      data: {
+        tool: data.tool,
+        color: data.color,
+        size: data.size,
+        opacity: data.opacity,
+        points: data.points.map((entry) => ({
+          x: Math.max(0, Math.min(100, (entry.x - x) / width * 100)),
+          y: Math.max(0, Math.min(100, (entry.y - y) / height * 100)),
+          pressure: entry.pressure,
+        })),
+      },
+    };
+  }
+  function saveStroke(pageId: string, data: StrokeData) {
+    if (!ready || !data.points.length) return;
+    const page = pagesRef.current.find((entry) => entry.id === pageId);
+    if (!page) return;
+    const item = makeStrokeElement(data);
+    commit(pagesRef.current.map((entry) => entry.id === pageId
+      ? { ...entry, elements: [...entry.elements, item] }
+      : entry));
+    setSelected([]);
+  }
+  function updateInkSetting(which: TrayTool, key: keyof InkSettings, value: string | number) {
+    setInkSettings((current) => ({ ...current, [which]: { ...current[which], [key]: value } }));
+  }
+  function appendGesturePoint(points: Array<{ x: number; y: number; pressure?: number }>, point: { x: number; y: number; pressure?: number }, width: number, height: number, spacing: number) {
+    const previous = points[points.length - 1];
+    if (!previous) { points.push(point); return; }
+    const distance = Math.hypot((point.x - previous.x) / 100 * width, (point.y - previous.y) / 100 * height);
+    const steps = Math.min(40, Math.max(1, Math.ceil(distance / spacing)));
+    for (let step = 1; step <= steps && points.length < 2000; step += 1) {
+      const ratio = step / steps;
+      points.push({
+        x: previous.x + (point.x - previous.x) * ratio,
+        y: previous.y + (point.y - previous.y) * ratio,
+        ...(point.pressure !== undefined ? {
+          pressure: (previous.pressure ?? point.pressure) + (point.pressure - (previous.pressure ?? point.pressure)) * ratio,
+        } : {}),
+      });
+    }
+  }
   function deleteSelected() {
     if (!selectedRef.current.length) return;
     const ids = new Set(selectedRef.current);
@@ -374,16 +658,32 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
       }
       if (!editing && command && event.key.toLowerCase() === "v" && copied.current.length) { event.preventDefault(); paste(); return; }
       if (event.code === "Space" && !interactive) { event.preventDefault(); setSpace(true); return; }
+      if (!editing && !command && !event.altKey) {
+        const key = event.key.toLowerCase();
+        const inkTool: Partial<Record<string, WorkspaceTool>> = {
+          p: "pen", b: "pencil", h: "highlighter", e: "eraser", l: "lasso",
+        };
+        if (inkTool[key]) {
+          event.preventDefault();
+          setTool(inkTool[key]!);
+          setToolPopover(null);
+          return;
+        }
+        if (key === "escape") {
+          setTool("select");
+          setToolPopover(null);
+          setSelected([]);
+          return;
+        }
+      }
       if (editing || interactive || command || event.altKey) return;
       switch (event.key.toLowerCase()) {
         case "v": setTool("select"); break;
-        case "h": setTool("hand"); break;
-        case "l": setTool("lasso"); break;
+        case "h": setTool("highlighter"); break;
         case "t": setTool("text"); break;
         case "n": setTool("sticky"); break;
         case "s": setTool("shape"); setShape("rectangle"); break;
         case "delete": case "backspace": deleteSelected(); break;
-        case "escape": setTool("select"); setSelected([]); break;
       }
     }
     function keyup(event: KeyboardEvent) { if (event.code === "Space") setSpace(false); }
@@ -520,6 +820,78 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
     const rect = canvas.getBoundingClientRect();
     return { x: Math.round(Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100))), y: Math.round(Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100))) };
   }
+  function inkPoint(event: React.PointerEvent, canvas: HTMLElement): InkPoint {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)),
+      y: Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)),
+      pressure: event.pointerType === "pen" || event.pointerType === "touch"
+        ? Math.max(0.08, Math.min(1, event.pressure || 0.5))
+        : 0.5,
+    };
+  }
+  function eraseStrokes(pageId: string, erasedAlong: InkPoint[], rect: DOMRect, mode: "stroke" | "pixel", size: number) {
+    const page = pagesRef.current.find((entry) => entry.id === pageId);
+    if (!page || !erasedAlong.length) return;
+    const radius = size / 2;
+    const eraserPixels = erasedAlong.map((entry) => ({
+      x: entry.x / 100 * rect.width,
+      y: entry.y / 100 * rect.height,
+    }));
+    function nearEraser(point: InkPoint) {
+      const px = (point.x / 100 * rect.width);
+      const py = (point.y / 100 * rect.height);
+      if (eraserPixels.length === 1) return Math.hypot(px - eraserPixels[0].x, py - eraserPixels[0].y) <= radius;
+      return eraserPixels.slice(1).some((next, index) => {
+        const previous = eraserPixels[index];
+        const dx = next.x - previous.x;
+        const dy = next.y - previous.y;
+        const length = dx * dx + dy * dy;
+        const ratio = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - previous.x) * dx + (py - previous.y) * dy) / length));
+        return Math.hypot(px - (previous.x + ratio * dx), py - (previous.y + ratio * dy)) <= radius;
+      });
+    }
+
+    let changed = false;
+    const elements: Element[] = [];
+    for (const item of page.elements) {
+      const data = getStrokeData(item);
+      if (!data) { elements.push(item); continue; }
+      const globalPoints = data.points.map((entry) => ({
+        x: item.x + entry.x / 100 * item.width,
+        y: item.y + entry.y / 100 * item.height,
+        pressure: entry.pressure,
+      }));
+      if (mode === "stroke") {
+        if (globalPoints.some(nearEraser)) changed = true;
+        else elements.push(item);
+        continue;
+      }
+      const runs: InkPoint[][] = [];
+      let run: InkPoint[] = [];
+      let removed = false;
+      for (const entry of globalPoints) {
+        if (nearEraser(entry)) {
+          removed = true;
+          if (run.length) runs.push(run);
+          run = [];
+        } else run.push(entry);
+      }
+      if (run.length) runs.push(run);
+      if (!removed) { elements.push(item); continue; }
+      changed = true;
+      for (const remaining of runs) {
+        elements.push(makeStrokeElement({ ...data, points: remaining }));
+      }
+    }
+    if (!changed) return;
+    if (elements.length > 2000) {
+      setNotice("This erase would create too many separate strokes. Use stroke eraser or erase a smaller area.");
+      return;
+    }
+    commit(pagesRef.current.map((entry) => entry.id === pageId ? { ...entry, elements } : entry));
+    setSelected([]);
+  }
   function pointerDown(event: React.PointerEvent<HTMLDivElement>, page: Page) {
     if (event.button !== 0 || !ready) return;
     const canvas = event.currentTarget;
@@ -531,6 +903,20 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
       event.preventDefault();
     } else if (tool === "text") { addElement(page.id, "text", { content: "", size: "medium", color: "#292a38" }, pos.x, pos.y, 30, 12); setTool("select"); }
     else if (tool === "sticky") { addElement(page.id, "sticky", { content: "Your note…", color: stickyColor }, pos.x, pos.y, 25, 22); setTool("select"); }
+    else if (tool === "pen" || tool === "pencil" || tool === "highlighter") {
+      const settings = inkSettings[tool];
+      const start = inkPoint(event, canvas);
+      const data: StrokeData = { tool, ...settings, points: [start] };
+      drag.current = { kind: "ink", pageId: page.id, data };
+      canvas.setPointerCapture(event.pointerId);
+      setInkPreview({ pageId: page.id, data });
+      event.preventDefault();
+    } else if (tool === "eraser") {
+      const start = inkPoint(event, canvas);
+      drag.current = { kind: "erase", pageId: page.id, mode: eraserMode, size: inkSettings.eraser.size, points: [start] };
+      canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    }
     else if (tool === "shape" || tool === "lasso") {
       drag.current = { kind: tool, pageId: page.id, x: pos.x, y: pos.y, endX: pos.x, endY: pos.y };
       canvas.setPointerCapture(event.pointerId);
@@ -548,10 +934,23 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
       return;
     }
     if (session.pageId !== page.id) return;
-    const pos = point(event, event.currentTarget);
+    const canvas = event.currentTarget;
+    const pos = point(event, canvas);
     if (session.kind === "shape" || session.kind === "lasso") {
       session.endX = pos.x; session.endY = pos.y;
       setPreview({ pageId: page.id, kind: session.kind, x: Math.min(session.x, pos.x), y: Math.min(session.y, pos.y), width: Math.abs(pos.x - session.x), height: Math.abs(pos.y - session.y) });
+      return;
+    }
+    if (session.kind === "ink") {
+      const rect = canvas.getBoundingClientRect();
+      appendGesturePoint(session.data.points, inkPoint(event, canvas), rect.width, rect.height, Math.max(1.5, session.data.size * 0.55));
+      setInkPreview({ pageId: page.id, data: { ...session.data, points: [...session.data.points] } });
+      return;
+    }
+    if (session.kind === "erase") {
+      const rect = canvas.getBoundingClientRect();
+      const next = inkPoint(event, canvas);
+      appendGesturePoint(session.points, next, rect.width, rect.height, Math.max(2, session.size * 0.4));
       return;
     }
     if (session.kind !== "move" && session.kind !== "resize") return;
@@ -583,7 +982,16 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
     drag.current = null;
     if (session.kind === "pan") return;
     if (session.pageId !== page.id) return;
-    if (session.kind === "shape") {
+    if (session.kind === "ink") {
+      const last = inkPoint(event, event.currentTarget);
+      appendGesturePoint(session.data.points, last, event.currentTarget.clientWidth, event.currentTarget.clientHeight, Math.max(1.5, session.data.size * 0.55));
+      saveStroke(page.id, session.data);
+      setInkPreview(null);
+    } else if (session.kind === "erase") {
+      const last = inkPoint(event, event.currentTarget);
+      appendGesturePoint(session.points, last, event.currentTarget.clientWidth, event.currentTarget.clientHeight, Math.max(2, session.size * 0.4));
+      eraseStrokes(page.id, session.points, event.currentTarget.getBoundingClientRect(), session.mode, session.size);
+    } else if (session.kind === "shape") {
       addElement(page.id, "shape", { variant: shape, reverseX: session.endX < session.x, reverseY: session.endY < session.y }, Math.min(session.x, session.endX), Math.min(session.y, session.endY), Math.max(3, Math.abs(session.endX - session.x)), Math.max(3, Math.abs(session.endY - session.y)));
     } else if (session.kind === "lasso") {
       const left = Math.min(session.x, session.endX), right = Math.max(session.x, session.endX);
@@ -633,8 +1041,7 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
 
   const tools = [
     { id: "select" as const, label: "Select · V", icon: <MousePointer2 size={17} /> },
-    { id: "hand" as const, label: "Hand · H", icon: <Hand size={17} /> },
-    { id: "lasso" as const, label: "Lasso · L", icon: <span className="workspace-lasso-icon">◌</span> },
+    { id: "hand" as const, label: "Pan · Space", icon: <Hand size={17} /> },
     { id: "text" as const, label: "Text · T", icon: <Type size={17} /> },
     { id: "sticky" as const, label: "Sticky · N", icon: <StickyNote size={17} /> },
   ];
@@ -651,9 +1058,9 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
             <h1 className="workspace-notebook-name" title={notebook.name}>{notebook.name}</h1>
           </div>
           <nav className="workspace-tools" aria-label="Notebook tools">
-            {tools.map((entry) => <Tip key={entry.id} label={entry.label}><button aria-label={entry.label} aria-pressed={tool === entry.id} className={`workspace-tool${tool === entry.id ? " is-active" : ""}`} onClick={() => setTool(entry.id)} type="button">{entry.icon}<span>{entry.label}</span></button></Tip>)}
+            {tools.map((entry) => <Tip key={entry.id} label={entry.label}><button aria-label={entry.label} aria-pressed={tool === entry.id} className={`workspace-tool${tool === entry.id ? " is-active" : ""}`} onClick={() => { setTool(entry.id); setToolPopover(null); }} type="button">{entry.icon}<span>{entry.label}</span></button></Tip>)}
             <DropdownMenu>
-              <Tip label="Shapes · S"><DropdownMenuTrigger aria-label="Shapes" className={`workspace-tool${tool === "shape" ? " is-active" : ""}`} onClick={() => setTool("shape")}><Shapes size={17} /><span>Shapes</span></DropdownMenuTrigger></Tip>
+              <Tip label="Shapes · S"><DropdownMenuTrigger aria-label="Shapes" className={`workspace-tool${tool === "shape" ? " is-active" : ""}`} onClick={() => { setTool("shape"); setToolPopover(null); }}><Shapes size={17} /><span>Shapes</span></DropdownMenuTrigger></Tip>
               <DropdownMenuContent className="workspace-menu">{["rectangle", "ellipse", "line", "arrow"].map((item) => <DropdownMenuItem key={item} onClick={() => { setShape(item); setTool("shape"); }}>{item[0].toUpperCase() + item.slice(1)}</DropdownMenuItem>)}</DropdownMenuContent>
             </DropdownMenu>
             <span className="workspace-tools-divider" />
@@ -678,6 +1085,18 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
             </DropdownMenu>
           </nav>
           <div className="workspace-header-right">
+            <Tip label={agentOpen ? "Close AI Agent" : "Open AI Agent"}>
+              <button
+                aria-pressed={agentOpen}
+                className={`workspace-ai-agent-toggle${agentOpen ? " is-active" : ""}`}
+                disabled={!ready}
+                onClick={() => setAgentOpen((open) => !open)}
+                type="button"
+              >
+                <HugeiconsIcon icon={AiMagicIcon} size={17} />
+                <span>AI Agent</span>
+              </button>
+            </Tip>
             <span className={`workspace-save-status workspace-save-status--${status}`} role="status">{status === "loading" ? "Loading…" : status === "saving" ? "Saving…" : status === "error" ? "Not saved" : "Saved"}</span>
             <div className="workspace-zoom-control" aria-label="Zoom controls">
               <Tip label="Zoom out"><button aria-label="Zoom out" className="workspace-icon-button" disabled={zoom <= 60} onClick={() => setZoom(Math.max(60, zoom - 10))} type="button"><HugeiconsIcon icon={ZoomOutAreaIcon} size={17} /></button></Tip>
@@ -696,7 +1115,7 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
           {sidebarOpen && <aside className="workspace-sidebar" aria-label="Notebook pages">
             <div className="workspace-sidebar-heading"><div><span className="workspace-sidebar-eyebrow">PAGES</span><span className="workspace-page-count">{pages.length} {pages.length === 1 ? "page" : "pages"}</span></div><Tip label="Add a page"><button aria-label="Add page" className="workspace-sidebar-add" onClick={() => addPage()} type="button"><Plus size={17} /></button></Tip></div>
             <div className="workspace-page-list">{pages.map((page, index) => <div className="workspace-page-item" key={page.id}>
-              <Tip label={`Go to page ${index + 1}`}><button aria-current={page.id === activePageId ? "page" : undefined} className={`workspace-page-thumbnail${page.id === activePageId ? " is-active" : ""}`} onClick={() => selectPage(page.id)} type="button"><div className={`workspace-paper workspace-paper--${page.template} workspace-paper--thumbnail`} /></button></Tip>
+              <Tip label={`Go to page ${index + 1}`}><button aria-current={page.id === activePageId ? "page" : undefined} className={`workspace-page-thumbnail${page.id === activePageId ? " is-active" : ""}`} onClick={() => selectPage(page.id)} type="button"><div className={`workspace-paper workspace-paper--${page.template} workspace-paper--thumbnail`}><PageInkThumbnail page={page} /></div></button></Tip>
               <div className="workspace-page-meta"><span>Page {String(index + 1).padStart(2, "0")}</span><span>{NOTEBOOK_TEMPLATES.find((entry) => entry.id === page.template)?.name ?? "Blank"}</span></div>
               <DropdownMenu><Tip label={`Page ${index + 1} options`}><DropdownMenuTrigger aria-label={`Options for page ${index + 1}`} className="workspace-page-menu-trigger"><HugeiconsIcon icon={MoreHorizontalIcon} size={18} /></DropdownMenuTrigger></Tip>              <DropdownMenuContent align="end" className="workspace-menu">
                 <DropdownMenuItem onClick={() => addPage(page.id)}>Add page after</DropdownMenuItem>
@@ -708,17 +1127,23 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
             </div>)}</div>
             <button className="workspace-sidebar-new-page" onClick={() => addPage()} type="button"><Plus size={16} />Add page</button>
           </aside>}
+          <ResizablePanelGroup className="workspace-resizable-group" orientation="horizontal">
+            <ResizablePanel className="workspace-main-panel" minSize={40}>
           <section className="workspace-stage" aria-label="Notebook workspace">
-            <div className="workspace-stage-label"><span>{notebook.name}</span><span className="workspace-stage-dot" /><span>{pages.length} {pages.length === 1 ? "page" : "pages"}</span></div>
+            <div className="workspace-stage-label"><span>{notebook.name}</span><span className="workspace-stage-dot" /><span>{workspacePages.length} {workspacePages.length === 1 ? "page" : "pages"}</span></div>
             <div className="workspace-pages-scroll" ref={scroll}><div className="workspace-pages-stack" style={{ "--workspace-zoom": zoom / 100 } as React.CSSProperties}>
-              {pages.map((page, pageIndex) => <div className={`workspace-page-frame${page.id === activePageId ? " is-active" : ""}`} id={`workspace-page-${page.id}`} key={page.id} role="group" aria-label={`Page ${pageIndex + 1}`}>
-                <div className={`workspace-paper workspace-paper--${page.template} workspace-canvas${space || tool === "hand" ? " is-panning" : tool !== "select" ? " is-drawing" : ""}`} data-page-canvas onPointerCancel={() => { drag.current = null; setPreview(null); }} onPointerDown={(event) => pointerDown(event, page)} onPointerMove={(event) => pointerMove(event, page)} onPointerUp={(event) => pointerUp(event, page)}>
+              {workspacePages.map((page, pageIndex) => <div className={`workspace-page-frame${page.id === activePageId ? " is-active" : ""}${agentPreview?.createdPageIds.includes(page.id) ? " is-ai-created-preview" : ""}`} id={`workspace-page-${page.id}`} key={page.id} role="group" aria-label={`Page ${pageIndex + 1}`}>
+                <div className={`workspace-paper workspace-paper--${page.template} workspace-canvas${space || tool === "hand" ? " is-panning" : tool !== "select" ? " is-drawing" : ""}${agentPreview ? " is-ai-preview-active" : ""}`} data-page-canvas onPointerCancel={() => { drag.current = null; setPreview(null); setInkPreview(null); }} onPointerDown={agentPreview ? undefined : (event) => pointerDown(event, page)} onPointerMove={agentPreview ? undefined : (event) => pointerMove(event, page)} onPointerUp={agentPreview ? undefined : (event) => pointerUp(event, page)}>
                   {!["blank", "lined", "grid", "dotted"].includes(page.template) && <div className="workspace-template-scaffold" aria-hidden="true"><span className="workspace-template-kicker">{NOTEBOOK_TEMPLATES.find((template) => template.id === page.template)?.name.toUpperCase()}</span><span className="workspace-template-heading" /><span className="workspace-template-rule" /><span className="workspace-template-line" /><span className="workspace-template-line workspace-template-line--short" /><span className="workspace-template-line" /><span className="workspace-template-line workspace-template-line--medium" /><span className="workspace-template-rule workspace-template-rule--lower" /></div>}
-                  {page.elements.map((item, index) => <div aria-label={`${item.kind} element`} className={`workspace-element workspace-element--${item.kind}${page.id === activePageId && selectedSet.has(item.id) ? " is-selected" : ""}`} key={item.id} onPointerDown={(event) => beginItemDrag(event, page, item)} style={{ left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%`, zIndex: index + 1, ...(item.kind === "sticky" ? { backgroundColor: text(item, "color", COLORS[0]) } : {}) }}>
-                    <Contents item={item} onEdit={(key, value) => editData(page.id, item, key, value)} onCheckpoint={checkpoint} onCheck={(index) => { checkpoint(); const checked = Array.isArray(item.data.checked) ? [...item.data.checked as boolean[]] : []; checked[index] = !checked[index]; editData(page.id, item, "checked", checked); }} />
-                    {page.id === activePageId && selectedSet.has(item.id) && <><span className="workspace-selection-label">{item.kind}</span><button aria-label="Resize element" className="workspace-resize-handle" onPointerDown={(event) => resizeDown(event, page, item)} type="button" /></>}
-                  </div>)}
-                  {page.id === activePageId && contextualItem && <div
+                  {page.elements.map((item, index) => {
+                    const isAgentPreview = !!agentPreview &&
+                      (agentPreview.addedIds.includes(item.id) || agentPreview.updatedIds.includes(item.id));
+                    return <div aria-label={`${item.kind} element`} className={`workspace-element workspace-element--${item.kind}${page.id === activePageId && selectedSet.has(item.id) ? " is-selected" : ""}${isAgentPreview ? " is-ai-preview" : ""}`} key={item.id} onPointerDown={agentPreview || isAgentPreview ? undefined : (event) => beginItemDrag(event, page, item)} style={{ left: `${item.x}%`, top: `${item.y}%`, width: `${item.width}%`, height: `${item.height}%`, zIndex: index + 1, ...(item.kind === "sticky" ? { backgroundColor: text(item, "color", COLORS[0]) } : {}) }}>
+                    <Contents item={item} onEdit={agentPreview || isAgentPreview ? () => undefined : (key, value) => editData(page.id, item, key, value)} onCheckpoint={agentPreview ? () => undefined : checkpoint} onCheck={agentPreview ? () => undefined : (index) => { checkpoint(); const checked = Array.isArray(item.data.checked) ? [...item.data.checked as boolean[]] : []; checked[index] = !checked[index]; editData(page.id, item, "checked", checked); }} />
+                    {!agentPreview && page.id === activePageId && selectedSet.has(item.id) && <><span className="workspace-selection-label">{item.kind}</span><button aria-label="Resize element" className="workspace-resize-handle" onPointerDown={(event) => resizeDown(event, page, item)} type="button" /></>}
+                  </div>;
+                  })}
+                  {!agentPreview && page.id === activePageId && contextualItem && <div
                     aria-label="Selected element controls"
                     className="workspace-selection-toolbar"
                     onPointerDown={(event) => event.stopPropagation()}
@@ -758,22 +1183,107 @@ export function NotebookWorkspaceEditor({ notebook }: Props) {
                     <Tip label="Duplicate element"><button aria-label="Duplicate element" className="workspace-selection-action" onClick={() => duplicateElement(page.id, contextualItem)} type="button"><Copy size={16} /></button></Tip>
                     <Tip label="Delete element"><button aria-label="Delete element" className="workspace-selection-action workspace-selection-delete" onClick={deleteSelected} type="button"><Trash2 size={16} /></button></Tip>
                   </div>}
-                  {preview?.pageId === page.id && <div className={`workspace-pointer-preview workspace-pointer-preview--${preview.kind}${preview.kind === "shape" ? ` workspace-pointer-preview--${shape}` : ""}`} style={{ left: `${preview.x}%`, top: `${preview.y}%`, width: `${preview.width}%`, height: `${preview.height}%` }} />}
+                  {inkPreview?.pageId === page.id && <svg aria-hidden="true" className={`workspace-ink-preview workspace-ink-svg--${inkPreview.data.tool}`} viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <InkSegments data={inkPreview.data} points={inkPreview.data.points} />
+                  </svg>}
+                  {preview?.pageId === page.id && <div className={`workspace-pointer-preview workspace-pointer-preview--${preview.kind}${preview.kind === "shape" ? ` workspace-pointer-preview--${shape}` : ""}`} style={{ left: `${preview.x}%`, top: `${preview.y}%`, width: `${preview.width}%`, height: `${preview.height}%`, ...(preview.kind === "lasso" ? { borderColor: inkSettings.lasso.color, borderWidth: `${inkSettings.lasso.size}px` } : {}) }} />}
                   <span className="workspace-paper-number">{String(pageIndex + 1).padStart(2, "0")}</span>
                 </div>
               </div>)}
             </div></div>
           </section>
+            </ResizablePanel>
+            <ResizableHandle className={`workspace-ai-resize-handle${agentOpen ? " is-visible" : ""}`} withHandle />
+            <ResizablePanel
+              className="workspace-ai-panel-shell"
+              collapsible
+              collapsedSize={0}
+              defaultSize={0}
+              maxSize="48%"
+              minSize="24%"
+              panelRef={agentPanelRef}
+            >
+              <AIAgentSidebar
+                activePageId={activePageId}
+                notebookName={notebook.name}
+                onClose={() => setAgentOpen(false)}
+                onKeepPreview={keepAgentPreview}
+                onPreviewChange={setAgentPreview}
+                pages={pages}
+              />
+            </ResizablePanel>
+          </ResizablePanelGroup>
         </div>
-        <div className="workspace-drawing-toolbar" aria-label="Editing controls">
-          <span className="workspace-drawing-label">EDIT</span>
-          <Tip label="Undo (⌘Z / Ctrl+Z)"><button aria-label="Undo" className="workspace-drawing-tool" disabled={!canUndo} onClick={undo} type="button"><HugeiconsIcon icon={Undo02Icon} size={18} /></button></Tip>
-          <Tip label="Redo (⇧⌘Z / Ctrl+Shift+Z)"><button aria-label="Redo" className="workspace-drawing-tool" disabled={!canRedo} onClick={redo} type="button"><HugeiconsIcon icon={Redo02Icon} size={18} /></button></Tip>
-          {tool === "sticky" && <>{COLORS.map((color) => <button key={color} aria-label={`Sticky note color ${color}`} aria-pressed={stickyColor === color} className={`workspace-color-swatch${stickyColor === color ? " is-active" : ""}`} onClick={() => setStickyColor(color)} style={{ backgroundColor: color }} type="button" />)}</>}
-          {tool === "shape" && <>{["rectangle", "ellipse", "line", "arrow"].map((entry) => <button key={entry} aria-label={`${entry} shape`} aria-pressed={shape === entry} className={`workspace-shape-choice${shape === entry ? " is-selected" : ""}`} onClick={() => setShape(entry)} type="button">{entry === "ellipse" ? "○" : entry === "line" ? "／" : entry === "arrow" ? "↗" : "□"}</button>)}</>}
-          <span className="workspace-drawing-divider" />
-          <Tip label="Delete selected elements"><button aria-label="Delete selected elements" className="workspace-drawing-tool" disabled={!selected.length} onClick={deleteSelected} type="button"><HugeiconsIcon icon={Delete02Icon} size={18} /></button></Tip>
-          {!!selected.length && <Tip label="Copy selected elements"><button aria-label="Copy selected elements" className="workspace-drawing-tool" onClick={() => { copied.current = structuredClone(activePage.elements.filter((item) => selected.includes(item.id))); }} type="button"><HugeiconsIcon icon={Copy01Icon} size={18} /></button></Tip>}
+        <div className="workspace-drawing-toolbar" aria-label="Drawing tool tray">
+          <div className="workspace-drawing-tray-scroll">
+            <div className="workspace-tray-history">
+              <Tip label="Undo (⌘Z / Ctrl+Z)"><button aria-label="Undo" className="workspace-drawing-tool" disabled={!canUndo} onClick={undo} type="button"><HugeiconsIcon icon={Undo02Icon} size={18} /></button></Tip>
+              <Tip label="Redo (⇧⌘Z / Ctrl+Shift+Z)"><button aria-label="Redo" className="workspace-drawing-tool" disabled={!canRedo} onClick={redo} type="button"><HugeiconsIcon icon={Redo02Icon} size={18} /></button></Tip>
+            </div>
+            <span className="workspace-drawing-divider" />
+            {(["pen", "pencil", "highlighter", "eraser", "lasso"] as const).map((entry) => {
+              const label = entry[0].toUpperCase() + entry.slice(1);
+              const shortcut = entry === "pen" ? "P" : entry === "pencil" ? "B" : entry === "highlighter" ? "H" : entry === "eraser" ? "E" : "L";
+              return <button
+                key={entry}
+                aria-label={`${label} · ${shortcut}`}
+                aria-pressed={tool === entry}
+                className={`workspace-ink-tool${tool === entry ? " is-active" : ""}${toolPopover === entry ? " is-open" : ""}`}
+                onClick={() => {
+                  if (tool === entry) setToolPopover((current) => current === entry ? null : entry);
+                  else { setTool(entry); setToolPopover(null); }
+                }}
+                title={`${label} · ${shortcut}`}
+                type="button"
+              ><ToolIllustration tool={entry} color={inkSettings[entry].color} /></button>;
+            })}
+            <button
+              aria-label="Shapes · S"
+              aria-pressed={tool === "shape"}
+              className={`workspace-tray-action${tool === "shape" ? " is-selected" : ""}`}
+              onClick={() => {
+                if (tool === "shape") setToolPopover((current) => current === "shape" ? null : "shape");
+                else { setTool("shape"); setToolPopover(null); }
+              }}
+              type="button"
+            ><Shapes size={18} /><span>Shape</span></button>
+            <span className="workspace-sticky-swatches" aria-label="Sticky note colors">
+              {COLORS.map((color) => <button
+                key={color}
+                aria-label={`Sticky note color ${color}`}
+                aria-pressed={stickyColor === color}
+                className={`workspace-color-swatch${stickyColor === color ? " is-active" : ""}`}
+                onClick={() => { setStickyColor(color); setTool("sticky"); setToolPopover(null); }}
+                style={{ backgroundColor: color }}
+                type="button"
+              />)}
+            </span>
+            <span className="workspace-drawing-divider" />
+            <Tip label="Delete selected elements"><button aria-label="Delete selected elements" className="workspace-drawing-tool" disabled={!selected.length} onClick={deleteSelected} type="button"><HugeiconsIcon icon={Delete02Icon} size={18} /></button></Tip>
+            {!!selected.length && <Tip label="Copy selected elements"><button aria-label="Copy selected elements" className="workspace-drawing-tool" onClick={() => { copied.current = structuredClone(activePage.elements.filter((item) => selected.includes(item.id))); }} type="button"><HugeiconsIcon icon={Copy01Icon} size={18} /></button></Tip>}
+          </div>
+          {toolPopover && <div aria-label={`${toolPopover === "shape" ? "Shape" : toolPopover} settings`} className="workspace-drawing-popover" onPointerDown={(event) => event.stopPropagation()} role="dialog">
+            <div className="workspace-popover-heading">
+              <strong>{toolPopover === "shape" ? "Shapes" : `${toolPopover[0].toUpperCase()}${toolPopover.slice(1)} settings`}</strong>
+              <button aria-label="Close tool settings" onClick={() => setToolPopover(null)} type="button"><HugeiconsIcon icon={Cancel01Icon} size={15} /></button>
+            </div>
+            {toolPopover === "shape"
+              ? <div className="workspace-shape-options">{["rectangle", "ellipse", "line", "arrow"].map((entry) => <button key={entry} aria-pressed={shape === entry} className={shape === entry ? "is-selected" : ""} onClick={() => { setShape(entry); setTool("shape"); setToolPopover(null); }} type="button">{entry === "ellipse" ? "○" : entry === "line" ? "／" : entry === "arrow" ? "↗" : "□"}<span>{entry}</span></button>)}</div>
+              : <>
+                <div className="workspace-ink-colors" aria-label="Tool color">
+                  {INK_COLORS.map((color) => <button key={color} aria-label={`Color ${color}`} aria-pressed={inkSettings[toolPopover].color === color} className={inkSettings[toolPopover].color === color ? "is-selected" : ""} onClick={() => updateInkSetting(toolPopover, "color", color)} style={{ backgroundColor: color }} type="button" />)}
+                  <label className="workspace-custom-color"><span>Custom</span><input aria-label="Custom tool color" onChange={(event) => updateInkSetting(toolPopover, "color", event.target.value)} type="color" value={inkSettings[toolPopover].color} /></label>
+                </div>
+                <div className="workspace-ink-thickness" aria-label="Tool thickness">
+                  {(toolPopover === "highlighter" ? [8, 12, 16, 20] : toolPopover === "eraser" ? [12, 20, 30, 42] : toolPopover === "lasso" ? [1, 2, 3, 4] : [2, 3, 5, 7]).map((size) => <button key={size} aria-label={`Thickness ${size}`} aria-pressed={inkSettings[toolPopover].size === size} onClick={() => updateInkSetting(toolPopover, "size", size)} type="button"><span style={{ width: `${Math.min(16, size)}px`, height: `${Math.min(16, size)}px` }} /></button>)}
+                </div>
+                {toolPopover === "highlighter" && <label className="workspace-ink-opacity">Opacity <input aria-label="Highlighter opacity" max="0.8" min="0.15" onChange={(event) => updateInkSetting("highlighter", "opacity", Number(event.target.value))} step="0.05" type="range" value={inkSettings.highlighter.opacity} /><span>{Math.round(inkSettings.highlighter.opacity * 100)}%</span></label>}
+                {toolPopover === "eraser" && <div className="workspace-eraser-modes" aria-label="Eraser mode">
+                  {(["stroke", "pixel"] as const).map((mode) => <button key={mode} aria-pressed={eraserMode === mode} className={eraserMode === mode ? "is-selected" : ""} onClick={() => setEraserMode(mode)} type="button">{mode === "stroke" ? "Whole stroke" : "Pixel"}</button>)}
+                </div>}
+                {toolPopover === "lasso" && <p className="workspace-lasso-hint">Drag around items to select them together.</p>}
+              </>}
+          </div>}
         </div>
         {notice && <div className="workspace-notice" role="status">{notice}<Tip label="Dismiss message"><button aria-label="Dismiss message" onClick={() => setNotice(null)} type="button"><HugeiconsIcon icon={Cancel01Icon} size={16} /></button></Tip></div>}
       </main>
