@@ -154,7 +154,8 @@ export async function POST(request: Request) {
           model,
           messages: requestMessages,
           stream: true,
-          max_tokens: 1200,
+          max_tokens: 4096,
+          reasoning_effort: "low",
           ...(mode === "write" && toolRound < MAX_TOOL_ROUNDS
             ? { tools: notebookTools, tool_choice: "auto" }
             : {}),
@@ -185,6 +186,7 @@ export async function POST(request: Request) {
         const decoder = new TextDecoder();
         let pending = "";
         let content = "";
+        let finishReason = "";
         const calls = new Map<number, { id: string; name: string; arguments: string }>();
         const processLine = (line: string) => {
           if (!line.startsWith("data:")) return;
@@ -193,6 +195,7 @@ export async function POST(request: Request) {
           let chunk: {
             error?: unknown;
             choices?: Array<{
+              finish_reason?: string | null;
               delta?: {
                 content?: string;
                 tool_calls?: Array<{
@@ -210,6 +213,7 @@ export async function POST(request: Request) {
           }
           if (chunk.error) throw new Error("The AI provider reported a streaming error.");
           const delta = chunk.choices?.[0]?.delta;
+          finishReason = chunk.choices?.[0]?.finish_reason ?? finishReason;
           if (typeof delta?.content === "string") {
             content += delta.content;
             controller.enqueue(sse({ type: "delta", content: delta.content }));
@@ -239,7 +243,13 @@ export async function POST(request: Request) {
           }));
           if (!content.trim() && !toolCalls.length) {
             if (!cancelled) {
-              controller.enqueue(sse({ type: "error", error: "The AI provider returned an empty response." }));
+              const reason = finishReason.toLowerCase();
+              const error = reason === "length" || reason === "max_tokens"
+                ? "Gemini used its response budget before producing an answer. Try a shorter question."
+                : reason === "content_filter" || reason === "safety"
+                  ? "Gemini could not answer because the request was blocked by its safety filter."
+                  : "Gemini finished without answer text. Try again or choose a different model.";
+              controller.enqueue(sse({ type: "error", error }));
               controller.close();
             }
             return;
