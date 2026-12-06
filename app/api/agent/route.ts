@@ -9,6 +9,7 @@ const MAX_HISTORY = 24;
 const MAX_MESSAGE_LENGTH = 8_000;
 const MAX_CONTEXT_LENGTH = 50_000;
 const MAX_TOOL_ROUNDS = 3;
+const GeminiModelSchema = z.enum(["gemini-4-argon", "gemini-3.8-flash"]);
 
 const ChatMessageSchema = z.object({
   role: z.enum(["user", "assistant", "tool"]),
@@ -28,6 +29,7 @@ const RequestSchema = z.object({
   messages: z.array(ChatMessageSchema).min(1).max(MAX_HISTORY),
   context: z.string().max(MAX_CONTEXT_LENGTH),
   mode: z.enum(["chat", "write"]),
+  model: GeminiModelSchema.optional(),
   toolRound: z.number().int().min(0).max(MAX_TOOL_ROUNDS).default(0),
 });
 
@@ -118,15 +120,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The agent request is invalid or too large." }, { status: 400 });
     }
 
-    const apiKey = process.env.AI_API_KEY;
-    const baseUrl = process.env.AI_BASE_URL;
-    if (!apiKey || !baseUrl) {
-      return NextResponse.json({ error: "Configure AI_BASE_URL and AI_API_KEY to enable the AI agent." }, { status: 503 });
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: "Configure GEMINI_API_KEY to enable the AI agent." }, { status: 503 });
     }
 
     const { messages, context, mode, toolRound } = parsedBody.data;
-    const model = process.env.AI_MODEL || "google/gemini-4-argon";
-    const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    const model = parsedBody.data.model ?? "gemini-4-argon";
     const requestMessages = [
       {
         role: "system",
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
 
     let upstream: Response;
     try {
-      upstream = await fetch(endpoint, {
+      upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
         method: "POST",
         headers: {
           authorization: `Bearer ${apiKey}`,

@@ -27,6 +27,7 @@ import {
 } from "@/lib/notebooks/element-factory";
 
 type AgentMode = "chat" | "write";
+type GeminiModel = "gemini-4-argon" | "gemini-3.8-flash";
 type AgentToolCall = {
   id: string;
   type: "function";
@@ -127,6 +128,7 @@ export function AIAgentSidebar({
   onClose,
 }: Props) {
   const [mode, setMode] = React.useState<AgentMode>("chat");
+  const [model, setModel] = React.useState<GeminiModel>("gemini-4-argon");
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const [history, setHistory] = React.useState<ApiMessage[]>([]);
   const [input, setInput] = React.useState("");
@@ -180,6 +182,7 @@ export function AIAgentSidebar({
         messages: apiMessages,
         context: getContext(),
         mode,
+        model,
         toolRound,
       }),
     });
@@ -492,6 +495,21 @@ export function AIAgentSidebar({
           <button aria-pressed={mode === "chat"} onClick={() => setMode("chat")} type="button">Reply in chat</button>
           <button aria-pressed={mode === "write"} onClick={() => setMode("write")} type="button">Write to notebook</button>
         </div>
+        <label className="ai-agent-model">
+          <span>Gemini model</span>
+          <select
+            aria-label="Gemini model"
+            disabled={busy}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "gemini-4-argon" || value === "gemini-3.8-flash") setModel(value);
+            }}
+            value={model}
+          >
+            <option value="gemini-4-argon">Gemini 4 Argon</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+          </select>
+        </label>
 
         <div className="ai-agent-messages" ref={scrollRef} aria-live="polite">
           {!messages.length && (
