@@ -6214,27 +6214,6 @@
   box-shadow: 0 1px 3px rgb(34 31 52 / 10%);
 }
 
-.ai-agent-model {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin: 0.5rem 0.85rem 0;
-  color: #888592;
-  font-size: 0.62rem;
-}
-
-.ai-agent-model select {
-  min-width: 0;
-  padding: 0.35rem 0.48rem;
-  border: 1px solid #e8e5ee;
-  border-radius: 0.5rem;
-  color: #5a5382;
-  background: #fff;
-  font: inherit;
-  font-weight: 650;
-}
-
 .ai-agent-messages {
   position: relative;
   min-height: 0;
@@ -6558,12 +6537,6 @@
 .dark .ai-agent-selection-popover {
   color: #e6e2f0;
   background: #353240;
-}
-
-.dark .ai-agent-model select {
-  border-color: #464253;
-  color: #d3cbf4;
-  background: #2b2935;
 }
 
 .dark .ai-agent-message-content {

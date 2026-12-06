@@ -9,7 +9,8 @@ const MAX_HISTORY = 24;
 const MAX_MESSAGE_LENGTH = 8_000;
 const MAX_CONTEXT_LENGTH = 50_000;
 const MAX_TOOL_ROUNDS = 3;
-const GeminiModelSchema = z.enum(["gemini-4-argon", "gemini-3.8-flash"]);
+const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
+const GeminiModelSchema = z.string().regex(/^gemini-[a-zA-Z0-9._-]+$/).max(100);
 
 const ChatMessageSchema = z.object({
   role: z.enum(["user", "assistant", "tool"]),
@@ -29,7 +30,6 @@ const RequestSchema = z.object({
   messages: z.array(ChatMessageSchema).min(1).max(MAX_HISTORY),
   context: z.string().max(MAX_CONTEXT_LENGTH),
   mode: z.enum(["chat", "write"]),
-  model: GeminiModelSchema.optional(),
   toolRound: z.number().int().min(0).max(MAX_TOOL_ROUNDS).default(0),
 });
 
@@ -126,7 +126,10 @@ export async function POST(request: Request) {
     }
 
     const { messages, context, mode, toolRound } = parsedBody.data;
-    const model = parsedBody.data.model ?? "gemini-4-argon";
+    const model = GeminiModelSchema.safeParse(process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL);
+    if (!model.success) {
+      return NextResponse.json({ error: "GEMINI_MODEL must be a valid Gemini model id." }, { status: 503 });
+    }
     const requestMessages = [
       {
         role: "system",
@@ -151,7 +154,7 @@ export async function POST(request: Request) {
           "content-type": "application/json",
         },
         body: JSON.stringify({
-          model,
+          model: model.data,
           messages: requestMessages,
           stream: true,
           max_tokens: 4096,
