@@ -8,8 +8,9 @@ import {
   FileAddIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowUp, Check, FileText, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowUp, Check, Expand, FileText, Globe2, Hand, Paperclip, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   AddElementToolSchema,
   AIContentDataSchema,
@@ -30,7 +31,12 @@ type AgentMode = "chat" | "write";
 type AgentToolCall = {
   id: string;
   type: "function";
-  function: { name: "add_element" | "update_element" | "create_page"; arguments: string };
+  function: {
+    name: "agent_plan" | "add_element" | "update_element" | "create_page" |
+      "browser_navigate" | "browser_click" | "browser_fill" |
+      "browser_select" | "browser_press" | "browser_scroll" | "browser_snapshot";
+    arguments: string;
+  };
 };
 type ApiMessage = {
   role: "user" | "assistant" | "tool";
@@ -46,6 +52,14 @@ export type AgentPreview = {
   createdPageIds: string[];
 };
 type AgentDocument = { name: string; text: string; truncated: boolean };
+type BrowserPreview = {
+  sessionId: string;
+  liveViewUrl: string;
+  title: string;
+  url: string;
+  snapshot: string;
+  needsUserControl: boolean;
+};
 type Props = {
   notebookName: string;
   pages: NotebookPage[];
@@ -57,6 +71,7 @@ type Props = {
 
 const MAX_CHAT_HISTORY = 8;
 const MAX_TOOL_CALLS = 3;
+const MAX_AGENT_TURNS = 12;
 
 function getElementContent(element: NotebookElement): string {
   if (typeof element.data.content === "string") return element.data.content;
@@ -135,6 +150,10 @@ export function AIAgentSidebar({
   const [error, setError] = React.useState<string | null>(null);
   const [document, setDocument] = React.useState<AgentDocument | null>(null);
   const [preview, setPreview] = React.useState<AgentPreview | null>(null);
+  const [browserPreview, setBrowserPreview] = React.useState<BrowserPreview | null>(null);
+  const [takingControl, setTakingControl] = React.useState(false);
+  const [browserExpanded, setBrowserExpanded] = React.useState(false);
+  const [browserActivityVersion, setBrowserActivityVersion] = React.useState(0);
   const [selection, setSelection] = React.useState<{ text: string; left: number; top: number } | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -147,7 +166,7 @@ export function AIAgentSidebar({
 
   React.useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, busy]);
+  }, [messages, busy, browserPreview]);
 
   function setStagedPreview(next: AgentPreview | null) {
     previewRef.current = next;
@@ -165,12 +184,15 @@ export function AIAgentSidebar({
       document
         ? `Attached document "${document.name}"${document.truncated ? " (text extraction was truncated)" : ""}:\n${document.text}`
         : "",
+      browserPreview
+        ? `Cloud browser session is open at "${browserPreview.title}" (${browserPreview.url}). Use browser_snapshot to inspect the live page before continuing.`
+        : "",
     ].filter(Boolean).join("\n\n").slice(0, 50_000);
   }
 
   async function streamMessage(
     apiMessages: ApiMessage[],
-    toolRound: number,
+    turn: number,
     assistantId: string,
   ): Promise<{ content: string; toolCalls: AgentToolCall[] }> {
     const response = await fetch("/api/agent", {
@@ -180,7 +202,8 @@ export function AIAgentSidebar({
         messages: apiMessages,
         context: getContext(),
         mode,
-        toolRound,
+        turn,
+        maxTurns: MAX_AGENT_TURNS,
       }),
     });
     if (!response.ok || !response.body) {
@@ -204,7 +227,7 @@ export function AIAgentSidebar({
       if (event.type === "delta" && typeof event.content === "string") {
         content += event.content;
         setMessages((items) => items.map((item) =>
-          item.id === assistantId ? { ...item, content } : item,
+          item.id === assistantId ? { ...item, content: item.content + event.content } : item,
         ));
       } else if (event.type === "tool_calls" && Array.isArray(event.toolCalls)) {
         toolCalls = event.toolCalls as AgentToolCall[];
@@ -221,6 +244,7 @@ export function AIAgentSidebar({
         buffered = lines.pop() ?? "";
         for (const line of lines) processLine(line);
       }
+      buffered += decoder.decode();
       if (buffered) processLine(buffered);
       return { content, toolCalls };
     } finally {
@@ -303,13 +327,21 @@ export function AIAgentSidebar({
     setMessages(nextMessages);
     const runMessages = [...history, userMessage].slice(-MAX_CHAT_HISTORY);
     let finalContent = "";
+    let needsUserControl = false;
+    let browserWasUsed = Boolean(browserPreview);
     try {
-      for (let round = 0; round <= 3; round += 1) {
-        const response = await streamMessage(runMessages, round, assistantId);
+      for (let turn = 0; turn < MAX_AGENT_TURNS; turn += 1) {
+        const response = await streamMessage(runMessages, turn, assistantId);
         finalContent = response.content;
         if (!response.toolCalls.length) break;
 
         const acceptedCalls = response.toolCalls.slice(0, MAX_TOOL_CALLS);
+        const previousToolBatch = runMessages.findIndex((message) =>
+          message.role === "assistant" &&
+          message.tool_calls?.length &&
+          !message.tool_calls.some((call) => call.function.name === "agent_plan"),
+        );
+        if (previousToolBatch >= 0) runMessages.splice(previousToolBatch);
         runMessages.push({
           role: "assistant",
           content: response.content,
@@ -322,15 +354,53 @@ export function AIAgentSidebar({
           createdPageIds: [],
         };
         for (const call of acceptedCalls) {
+          if (call.function.name === "agent_plan") {
+            let plan: unknown;
+            try {
+              const args: unknown = JSON.parse(call.function.arguments);
+              plan = typeof args === "object" && args !== null && "plan" in args ? args.plan : null;
+            } catch {
+              plan = null;
+            }
+            if (typeof plan !== "string" || !plan.trim()) {
+              runMessages.push({ role: "tool", tool_call_id: call.id, content: "The plan was empty. Create a brief practical plan before acting." });
+              continue;
+            }
+            const userFacingPlan = plan.trim().slice(0, 600);
+            setMessages((items) => items.map((item) => item.id === assistantId
+              ? { ...item, content: `${item.content.trimEnd()}${item.content.trim() ? "\n\n" : ""}Plan: ${userFacingPlan}` }
+              : item));
+            runMessages.push({ role: "tool", tool_call_id: call.id, content: "The concise plan was shown to the user. Proceed with the plan." });
+            continue;
+          }
+          if (call.function.name.startsWith("browser_")) {
+            browserWasUsed = true;
+            const result = await runBrowserTool(call);
+            runMessages.push({ role: "tool", tool_call_id: call.id, content: result.result });
+            if (result.needsUserControl) {
+              needsUserControl = true;
+              break;
+            }
+            continue;
+          }
           const result = applyToolCall(call, nextPreview);
           nextPreview = result.preview;
           if (result.preview !== previewRef.current) setStagedPreview(result.preview);
           runMessages.push({ role: "tool", tool_call_id: call.id, content: result.result });
         }
         if (response.toolCalls.length > acceptedCalls.length) {
-          setError("Some notebook actions were skipped to keep this run within its tool limit.");
+          setError("Some agent actions were skipped to keep this run within its tool limit.");
         }
-        if (round === 3) break;
+        if (needsUserControl || turn === MAX_AGENT_TURNS - 1) break;
+      }
+
+      if (needsUserControl) {
+        setMessages((items) => items.map((item) => item.id === assistantId
+          ? {
+              ...item,
+              content: `${item.content.trimEnd()}\n\nThis site needs you to complete sign-in or verification. Choose Take Control below, then send "continue" when you’re done.`,
+            }
+          : item));
       }
 
       const assistantMessage: ApiMessage = { role: "assistant", content: finalContent };
@@ -339,6 +409,13 @@ export function AIAgentSidebar({
           .filter((message) => message.role !== "tool" && !message.tool_calls)
           .slice(-MAX_CHAT_HISTORY),
       );
+      if (browserWasUsed && !needsUserControl) {
+        try {
+          await closeCloudBrowser();
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : "The browser session could not be closed.");
+        }
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The AI request failed. Please try again.");
       setMessages((items) => items.filter((item) => item.id !== assistantId || item.content.trim()));
@@ -457,6 +534,164 @@ export function AIAgentSidebar({
     }
   }
 
+  async function runBrowserTool(call: AgentToolCall): Promise<{ result: string; needsUserControl: boolean }> {
+    let args: unknown;
+    try {
+      args = JSON.parse(call.function.arguments);
+    } catch {
+      return { result: "The browser action arguments were invalid JSON.", needsUserControl: false };
+    }
+    if (typeof args !== "object" || args === null || Array.isArray(args)) {
+      return { result: "The browser action arguments were invalid.", needsUserControl: false };
+    }
+
+    const response = await fetch("/api/agent/browser", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...args, name: call.function.name }),
+    });
+    if (!response.ok || !response.body) {
+      const result = await readJson(response);
+      return {
+        result: typeof result.error === "string" ? result.error : `The browser action failed (${response.status}).`,
+        needsUserControl: false,
+      };
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffered = "";
+    let title = "";
+    let url = "";
+    let snapshot = "";
+    let needsUserControl = false;
+    let failure = "";
+    let receivedState = false;
+    function processLine(line: string) {
+      if (!line.startsWith("data:")) return;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(line.slice(5).trim()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (event.type === "session" &&
+        typeof event.sessionId === "string" &&
+        typeof event.liveViewUrl === "string") {
+        setBrowserPreview((current) => ({
+          sessionId: event.sessionId as string,
+          liveViewUrl: current && current.sessionId === event.sessionId
+            ? current.liveViewUrl
+            : event.liveViewUrl as string,
+          title: current?.title ?? "Starting browser…",
+          url: current?.url ?? "",
+          snapshot: current?.snapshot ?? "",
+          needsUserControl: false,
+        }));
+        setBrowserActivityVersion((version) => version + 1);
+      } else if (event.type === "state") {
+        title = typeof event.title === "string" ? event.title : "";
+        url = typeof event.url === "string" ? event.url : "";
+        snapshot = typeof event.snapshot === "string" ? event.snapshot : "";
+        needsUserControl = event.needsUserControl === true;
+        receivedState = true;
+        setBrowserPreview((current) => current ? {
+          ...current,
+          title,
+          url,
+          snapshot,
+          needsUserControl,
+        } : current);
+        setBrowserActivityVersion((version) => version + 1);
+      } else if (event.type === "error" && typeof event.error === "string") {
+        failure = event.error;
+      }
+    }
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffered += decoder.decode(value, { stream: true });
+        const lines = buffered.split(/\r?\n/);
+        buffered = lines.pop() ?? "";
+        for (const line of lines) processLine(line);
+      }
+      buffered += decoder.decode();
+      if (buffered) processLine(buffered);
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (failure) return { result: `Browser action failed: ${failure}`, needsUserControl: false };
+    if (!receivedState) {
+      return { result: "The browser did not return page details. Try the action again.", needsUserControl: false };
+    }
+    if (needsUserControl) {
+      return {
+        result: "This page requires a human to complete sign-in or verification. Stop browser actions and ask the user to take control.",
+        needsUserControl: true,
+      };
+    }
+    return {
+      result: `Page: ${title || "(untitled)"}\nURL: ${url}\nVisible page text:\n${snapshot || "(No visible text.)"}`,
+      needsUserControl: false,
+    };
+  }
+
+  async function touchBrowser() {
+    try {
+      const response = await fetch("/api/agent/browser", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "browser_touch" }),
+      });
+      if (!response.ok) {
+        const result = await readJson(response);
+        setError(typeof result.error === "string" ? result.error : "The browser session could not be kept active.");
+      }
+    } catch {
+      setError("The browser session could not be kept active.");
+    }
+  }
+
+  const closeCloudBrowser = React.useCallback(async () => {
+    const response = await fetch("/api/agent/browser", { method: "DELETE" });
+    if (!response.ok) {
+      const result = await readJson(response);
+      throw new Error(typeof result.error === "string" ? result.error : "The browser session could not be closed.");
+    }
+    setBrowserPreview(null);
+    setTakingControl(false);
+    setBrowserExpanded(false);
+  }, []);
+
+  function noteBrowserControlActivity() {
+    setBrowserActivityVersion((version) => version + 1);
+    void touchBrowser();
+  }
+
+  React.useEffect(() => {
+    if (!browserPreview) return;
+    const timer = window.setTimeout(() => {
+      void closeCloudBrowser().catch((caught: unknown) => {
+        setError(caught instanceof Error ? caught.message : "The idle browser session could not be closed.");
+      });
+    }, 2 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [browserPreview, browserActivityVersion, closeCloudBrowser]);
+
+  async function closeSidebar() {
+    if (browserPreview) {
+      try {
+        await closeCloudBrowser();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "The browser session could not be closed.");
+        return;
+      }
+    }
+    onClose();
+  }
+
   function keepPreview() {
     if (!preview) return;
     if (!onKeepPreview(preview)) {
@@ -478,7 +713,7 @@ export function AIAgentSidebar({
             <span className="ai-agent-mark"><HugeiconsIcon icon={AiMagicIcon} size={17} /></span>
             <div><strong>AI Agent</strong><span>Notebook assistant</span></div>
           </div>
-          <Button aria-label="Close AI Agent" className="ai-agent-close" onClick={onClose} size="icon-sm" variant="ghost">
+          <Button aria-label="Close AI Agent" className="ai-agent-close" disabled={busy} onClick={() => void closeSidebar()} size="icon-sm" variant="ghost">
             <HugeiconsIcon icon={Cancel01Icon} size={18} />
           </Button>
         </header>
@@ -526,6 +761,98 @@ export function AIAgentSidebar({
               )}
             </article>
           ))}
+          {browserPreview && (
+            <section className="ai-agent-browser-card" aria-label="Cloud browser preview">
+              <div className="ai-agent-browser-heading">
+                <span><Globe2 size={15} /> Cloud browser</span>
+                <span className="ai-agent-browser-live"><i /> Live</span>
+              </div>
+              <div
+                className="ai-agent-browser-frame"
+                onPointerDownCapture={takingControl ? noteBrowserControlActivity : undefined}
+              >
+                {browserExpanded ? (
+                  <div className="ai-agent-browser-placeholder">
+                    <Expand size={18} />
+                    <span>Browser opened in full view</span>
+                  </div>
+                ) : (
+                  <iframe
+                    allow="clipboard-read; clipboard-write"
+                    className={takingControl ? "is-interactive" : ""}
+                    referrerPolicy="no-referrer"
+                    sandbox="allow-same-origin allow-scripts"
+                    src={browserPreview.liveViewUrl}
+                    title={browserPreview.title || "Live cloud browser"}
+                  />
+                )}
+              </div>
+              <div className="ai-agent-browser-info">
+                <strong>{browserPreview.title || "Opening webpage…"}</strong>
+                <span>{browserPreview.url || "Connecting to Browserbase"}</span>
+              </div>
+              {browserPreview.needsUserControl && (
+                <p className="ai-agent-browser-handoff" role="status">
+                  Sign-in or verification is needed. Take control to continue securely.
+                </p>
+              )}
+              <div className="ai-agent-browser-actions">
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setTakingControl((active) => !active);
+                    noteBrowserControlActivity();
+                  }}
+                  size="sm"
+                  variant={takingControl ? "secondary" : "outline"}
+                >
+                  {takingControl ? <X size={14} /> : <Hand size={14} />}
+                  {takingControl ? "Release control" : "Take Control"}
+                </Button>
+                <Button onClick={() => setBrowserExpanded(true)} size="sm" variant="outline">
+                  <Expand size={14} /> Expand
+                </Button>
+              </div>
+              <Dialog open={browserExpanded} onOpenChange={setBrowserExpanded}>
+                <DialogContent className="ai-agent-browser-dialog" showCloseButton>
+                  <header className="ai-agent-browser-dialog-header">
+                    <div className="ai-agent-browser-dialog-icon"><Globe2 size={17} /></div>
+                    <div>
+                      <DialogTitle>Cloud browser</DialogTitle>
+                      <DialogDescription>{browserPreview.title || browserPreview.url || "Live Browserbase session"}</DialogDescription>
+                    </div>
+                  </header>
+                  <div
+                    className="ai-agent-browser-dialog-frame"
+                    onPointerDownCapture={takingControl ? noteBrowserControlActivity : undefined}
+                  >
+                    <iframe
+                      allow="clipboard-read; clipboard-write"
+                      className={takingControl ? "is-interactive" : ""}
+                      referrerPolicy="no-referrer"
+                      sandbox="allow-same-origin allow-scripts"
+                      src={browserPreview.liveViewUrl}
+                      title={browserPreview.title || "Expanded live cloud browser"}
+                    />
+                  </div>
+                  <div className="ai-agent-browser-dialog-actions">
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        setTakingControl((active) => !active);
+                        noteBrowserControlActivity();
+                      }}
+                      size="sm"
+                      variant={takingControl ? "secondary" : "outline"}
+                    >
+                      {takingControl ? <X size={14} /> : <Hand size={14} />}
+                      {takingControl ? "Release control" : "Take Control"}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </section>
+          )}
         </div>
         {selection && (
           <div className="ai-agent-selection-popover" style={selectionStyle} role="toolbar" aria-label="Selected reply actions">

@@ -8,6 +8,16 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const agentBrowserContexts = pgTable("agent_browser_contexts", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  contextId: text("browserbase_context_id").notNull().unique(),
+  sessionId: text("browserbase_session_id"),
+  lastActivityAt: timestamp("last_activity_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const notebooks = pgTable("notebooks", {
   id: serial("id").primaryKey(),
   userId: integer("user_id")
